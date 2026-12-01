@@ -313,3 +313,16 @@
     }
 })();
 </script>
+
+{{-- EXPERIMENT ONLY: scroll-linked Three.js plane (homepage only). Remove this block to revert. --}}
+@if(request()->routeIs('home.home', 'plain.home.home'))
+<script type="importmap">
+{
+    "imports": {
+        "three": "{{ asset('js/vendor/three/three.module.js') }}?v=1",
+        "three/addons/environments/RoomEnvironment.js": "{{ asset('js/vendor/three/addons/environments/RoomEnvironment.js') }}?v=1"
+    }
+}
+</script>
+<script type="module" src="{{ asset('js/three-scroll-plane.js') }}?v=7"></script>
+@endif

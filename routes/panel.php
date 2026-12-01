@@ -6,6 +6,8 @@ use App\Http\Controllers\Panel\Auth\ForgotPasswordController;
 use App\Http\Controllers\Panel\Auth\ResetPasswordController;
 use App\Http\Controllers\Panel\HomeController;
 use App\Http\Controllers\Panel\AdminController;
+use App\Http\Controllers\Panel\AviationDealController;
+use App\Http\Controllers\Panel\AviationDealDocumentController;
 use App\Http\Controllers\Panel\PromotionalEmailController;
 use App\Http\Controllers\Panel\RoleController;
 use App\Http\Controllers\Panel\UserController;
@@ -44,6 +46,53 @@ Route::group(['prefix' => 'panel', 'as' => 'panel.'], function () {
 
         Route::get('index', [HomeController::class, 'index'])->name('index');
 
+        Route::prefix('aviation-deals')->name('aviation-deals.')->middleware('permission:manage_aviation_deals,admin')->group(function () {
+            Route::get('/', [AviationDealController::class, 'index'])->name('index');
+            Route::post('/', [AviationDealController::class, 'store'])->name('store');
+            Route::patch('/agent-control', [AviationDealController::class, 'updateAgentControl'])->name('agent-control.update');
+            Route::get('/{deal}', [AviationDealController::class, 'show'])->whereNumber('deal')->name('show');
+            Route::post('/{deal}/suppliers', [AviationDealController::class, 'storeSupplier'])->whereNumber('deal')->name('suppliers.store');
+            Route::patch('/{deal}/buyer', [AviationDealController::class, 'updateBuyer'])->whereNumber('deal')->name('buyer.update');
+            Route::patch('/{deal}/suppliers/{listing}', [AviationDealController::class, 'storeSupplier'])
+                ->whereNumber(['deal', 'listing'])->name('suppliers.update');
+            Route::delete('/{deal}/suppliers/{listing}', [AviationDealController::class, 'removeSupplier'])
+                ->whereNumber(['deal', 'listing'])->name('suppliers.delete');
+            Route::delete('/{deal}/rfqs/{rfq}', [AviationDealController::class, 'removeRfq'])
+                ->whereNumber(['deal', 'rfq'])->name('rfqs.delete');
+            Route::post('/{deal}/suppliers/{listing}/approve', [AviationDealController::class, 'approveSupplier'])
+                ->whereNumber(['deal', 'listing'])->name('suppliers.approve');
+            Route::post('/{deal}/rfqs/{rfq}/export', [AviationDealController::class, 'exportRfq'])
+                ->whereNumber(['deal', 'rfq'])->middleware('throttle:30,1')->name('rfqs.export');
+            Route::post('/{deal}/rfqs/{rfq}/sync', [AviationDealController::class, 'syncRfq'])
+                ->whereNumber(['deal', 'rfq'])->middleware('throttle:30,1')->name('rfqs.sync');
+            Route::post('/{deal}/rfqs/{rfq}/replies', [AviationDealController::class, 'recordSupplierReply'])
+                ->whereNumber(['deal', 'rfq'])->middleware('throttle:30,1')->name('rfqs.replies.store');
+            Route::post('/{deal}/offers/{offer}/price', [AviationDealController::class, 'priceOffer'])
+                ->whereNumber(['deal', 'offer'])->middleware('throttle:30,1')->name('offers.price');
+            Route::post('/{deal}/quotes/{quote}/approve', [AviationDealController::class, 'approveBuyerQuote'])
+                ->whereNumber(['deal', 'quote'])->name('quotes.approve');
+            Route::post('/{deal}/quotes/{quote}/document', [AviationDealDocumentController::class, 'quotePdf'])
+                ->whereNumber(['deal', 'quote'])->middleware('throttle:30,1')->name('quotes.document');
+            Route::post('/{deal}/quotes/{quote}/gmail-draft', [AviationDealDocumentController::class, 'requestBuyerDraft'])
+                ->whereNumber(['deal', 'quote'])->middleware('throttle:10,1')->name('quotes.gmail-draft');
+            Route::post('/{deal}/quotes/{quote}/verify-sent', [AviationDealDocumentController::class, 'verifyQuoteSent'])
+                ->whereNumber(['deal', 'quote'])->middleware('throttle:30,1')->name('quotes.sent');
+            Route::post('/{deal}/quotes/{quote}/buyer-po', [AviationDealDocumentController::class, 'recordBuyerPo'])
+                ->whereNumber(['deal', 'quote'])->name('orders.store');
+            Route::post('/{deal}/orders/{po}/invoice', [AviationDealDocumentController::class, 'createInvoice'])
+                ->whereNumber(['deal', 'po'])->middleware('throttle:30,1')->name('orders.invoice');
+            Route::post('/{deal}/supplier-purchases/{purchase}/export', [AviationDealDocumentController::class, 'supplierPo'])
+                ->whereNumber(['deal', 'purchase'])->middleware('throttle:30,1')->name('orders.supplier-po');
+            Route::patch('/{deal}/fulfillment', [AviationDealDocumentController::class, 'updateFulfillment'])
+                ->whereNumber('deal')->name('fulfillment.update');
+            Route::post('/{deal}/shipping-checklist', [AviationDealDocumentController::class, 'saveShippingChecklist'])
+                ->whereNumber('deal')->name('shipping.checklist');
+            Route::post('/{deal}/shipping-documents', [AviationDealDocumentController::class, 'submitShippingDocument'])
+                ->whereNumber('deal')->name('shipping.documents.store');
+            Route::post('/{deal}/shipping-documents/{document}/review', [AviationDealDocumentController::class, 'reviewShippingDocument'])
+                ->whereNumber(['deal', 'document'])->name('shipping.documents.review');
+        });
+
         Route::group(['prefix' => 'admins', 'as' => 'admins.'], function () {
             Route::get('/', [AdminController::class, 'index'])->middleware('permission:show_admins')->name('index');
             Route::get('/datatable', [AdminController::class, 'datatable'])->middleware('permission:show_admins')->name('datatable');
@@ -74,7 +123,7 @@ Route::group(['prefix' => 'panel', 'as' => 'panel.'], function () {
             });
         });
 
-        Route::group(['prefix' => 'permission', 'as' => 'permission.'], function () {
+        Route::group(['prefix' => 'permission', 'as' => 'permission.', 'middleware' => 'permission:add_roles,admin'], function () {
             Route::get('/', [RoleController::class, 'index'])->name('index');
             Route::get('/datatable', [RoleController::class, 'datatable'])->name('datatable');
 

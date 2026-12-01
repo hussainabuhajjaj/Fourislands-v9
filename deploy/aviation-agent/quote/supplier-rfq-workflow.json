@@ -1,0 +1,64 @@
+{
+  "name": "Aviation Export Reviewed Supplier RFQ Draft",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Reviewed Supplier RFQ",
+      "id": "reviewed-supplier-rfq",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "name": "Call Laravel",
+      "id": "call-laravel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        250,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://fourislands.net/api/aviation/supplier-rfqs/' + encodeURIComponent($json.rfq_id) + '/export' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ deal_id: $json.deal_id }) }}",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Reviewed Supplier RFQ": {
+      "main": [
+        [
+          {
+            "node": "Call Laravel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}

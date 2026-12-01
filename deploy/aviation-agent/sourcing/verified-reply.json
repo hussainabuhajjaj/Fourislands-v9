@@ -1,0 +1,171 @@
+{
+  "name": "Aviation Apply Verified Supplier Reply",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Verified Supplier Reply",
+      "id": "verified-supplier-reply",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "name": "Validate Reply Input",
+      "id": "validate-reply-input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const { rfq_id, gmail_id, sender, outcome } = $json;\nif (!/^[1-9][0-9]{0,18}$/.test(String(rfq_id)) ||\n    typeof gmail_id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(gmail_id) ||\n    typeof sender !== 'string' || !/^[^\\s<>@,;:\"]+@[^\\s<>@,;:\"]+[.][A-Za-z]{2,}$/.test(sender) ||\n    !['no_bid', 'out_of_stock'].includes(outcome)) {\n  throw new Error('Supply a verified RFQ reply with rfq_id, gmail_id, sender, and outcome');\n}\nreturn { json: { rfq_id, gmail_id, sender, outcome } };"
+      }
+    },
+    {
+      "name": "Record Supplier Reply",
+      "id": "record-supplier-reply",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.record_supplier_reply($1::bigint, $2, $3, $4) AS applied_rfq_id",
+        "options": {
+          "queryReplacement": "={{ [$json.rfq_id, $json.gmail_id, $json.sender, $json.outcome] }}"
+        }
+      }
+    },
+    {
+      "name": "Read Agent Control",
+      "id": "read-agent-control",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        160
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT mode, reviewer_email FROM aviation.agent_control()"
+      }
+    },
+    {
+      "name": "Agents Allowed",
+      "id": "agents-allowed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        250,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ [\"shadow\", \"draft\"].includes($json.mode) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Restore Trigger Input",
+      "id": "restore-trigger-input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $(\"Verified Supplier Reply\").all();"
+      }
+    }
+  ],
+  "connections": {
+    "Verified Supplier Reply": {
+      "main": [
+        [
+          {
+            "node": "Read Agent Control",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Reply Input": {
+      "main": [
+        [
+          {
+            "node": "Record Supplier Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Agent Control": {
+      "main": [
+        [
+          {
+            "node": "Agents Allowed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agents Allowed": {
+      "main": [
+        [
+          {
+            "node": "Restore Trigger Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Trigger Input": {
+      "main": [
+        [
+          {
+            "node": "Validate Reply Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}

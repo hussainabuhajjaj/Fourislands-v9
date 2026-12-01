@@ -1,4 +1,6 @@
 extracted/
+ui/
+release-staging/
 *.tar
 *.tar.gz
 *.zip

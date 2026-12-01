@@ -19,8 +19,9 @@ open -u "__FTP_USER__","__FTP_PASSWORD__" __FTP_HOST__:__FTP_PORT__
 #   /public_html/invoices
 cd __REMOTE_APP_ROOT__
 
-# Preferred upload: one archive plus helper files.
-put invoiceninja-v5.13.26.tar
+# Preferred upload: the combined RFQ release archive plus helper files.
+# Do NOT upload the stock upstream tar by itself (no RFQ / no custom UI).
+put fourislands-invoiceninja-v5.13.54-rfq.tar.gz
 put cpanel-preflight.php
 put env.cpanel.example
 put deploy-manifest.json

@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Emit a self-contained script for the already deployed aviation stack.
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+
+phase=${1:?Specify sourcing, quote, supplier-shortlist, supplier-purchase, supplier-rfq, or marketplace-panel}
+case "$phase" in
+    sourcing)
+        prerequisite=003_intake.sql
+        migrations=(004_sourcing.sql 005_sourcing_operations.sql)
+        ;;
+    quote)
+        prerequisite=005_sourcing_operations.sql
+        migrations=(006_quote_exchange_rates.sql 007_quote_margin_inputs.sql
+            008_quote_versions.sql 009_quote_request_lookup.sql 010_quote_export_tracking.sql
+            011_quote_client_mapping.sql 012_verified_purchase_orders.sql 013_supplier_quote_intake.sql)
+        ;;
+    supplier-shortlist)
+        prerequisite=013_supplier_quote_intake.sql
+        migrations=(014_reviewed_supplier_shortlist.sql)
+        ;;
+    supplier-purchase)
+        prerequisite=014_reviewed_supplier_shortlist.sql
+        migrations=(015_supplier_purchase_export.sql)
+        ;;
+    supplier-rfq)
+        prerequisite=015_supplier_purchase_export.sql
+        migrations=(016_supplier_rfq_export.sql)
+        ;;
+    marketplace-panel)
+        prerequisite=016_supplier_rfq_export.sql
+        migrations=(017_marketplace_deal_panel.sql)
+        ;;
+    panel-shortlist)
+        prerequisite=017_marketplace_deal_panel.sql
+        migrations=(018_panel_supplier_shortlist.sql)
+        ;;
+    panel-rfq)
+        prerequisite=018_panel_supplier_shortlist.sql
+        migrations=(019_panel_rfq_export.sql)
+        ;;
+    panel-sourcing-records)
+        prerequisite=019_panel_rfq_export.sql
+        migrations=(020_panel_sourcing_records.sql)
+        ;;
+    panel-buyer-quotes)
+        prerequisite=020_panel_sourcing_records.sql
+        migrations=(021_panel_buyer_quotes.sql)
+        ;;
+    panel-documents)
+        prerequisite=021_panel_buyer_quotes.sql
+        migrations=(022_panel_deal_documents.sql)
+        ;;
+    shipping-readiness)
+        prerequisite=022_panel_deal_documents.sql
+        migrations=(023_shipping_readiness.sql)
+        ;;
+    agent-controls)
+        prerequisite=023_shipping_readiness.sql
+        migrations=(024_agent_controls.sql)
+        ;;
+    *)
+        printf 'Unknown deployment phase: %s\n' "$phase" >&2
+        exit 2
+        ;;
+esac
+
+printf 'migration_phase=%s\n' "$phase"
+cat <<'REMOTE'
+set -euo pipefail
+umask 077
+test "$(id -u)" = 0
+cd /opt/fourislands-aviation
+backup_dir=/var/backups/fourislands-aviation
+install -d -m 0700 -- "$backup_dir"
+backup=$(mktemp "$backup_dir/pre-$migration_phase.XXXXXX.dump")
+compose=(bash ./docker-command.sh compose)
+"${compose[@]}" exec -T postgres sh -ec 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$backup"
+"${compose[@]}" exec -T postgres pg_restore --list < "$backup" >/dev/null
+printf 'Verified pre-migration database backup: %s\n' "$backup"
+REMOTE
+
+cat <<'REMOTE'
+"${compose[@]}" exec -T postgres sh -ec 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'FOURISLANDS_SQL'
+BEGIN;
+SELECT pg_advisory_xact_lock(735920, 2);
+REMOTE
+printf "DO \$check\$ BEGIN IF NOT EXISTS (SELECT FROM aviation_migrations.applied WHERE version = '%s') THEN RAISE EXCEPTION 'Required migration is missing: %s'; END IF; END \$check\$;\n" "$prerequisite" "$prerequisite"
+
+for name in "${migrations[@]}"; do
+    printf "SELECT NOT EXISTS (SELECT FROM aviation_migrations.applied WHERE version = '%s') AS pending \\gset\n" "$name"
+    printf '%s\n' '\if :pending'
+    cat -- "$source_dir/db/migrations/$name"
+    printf "\nINSERT INTO aviation_migrations.applied (version) VALUES ('%s');\n" "$name"
+    printf '%s\n' '\endif'
+done
+
+printf 'COMMIT;\nSELECT version FROM aviation_migrations.applied WHERE version IN ('
+separator=''
+for name in "${migrations[@]}"; do
+    printf "%s'%s'" "$separator" "$name"
+    separator=', '
+done
+printf ') ORDER BY version;\nFOURISLANDS_SQL\n'

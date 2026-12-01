@@ -82,6 +82,20 @@ return [
             'sslmode' => 'prefer',
         ],
 
+        'aviation' => [
+            'driver' => 'pgsql',
+            'host' => env('AVIATION_DB_HOST', '127.0.0.1'),
+            'port' => env('AVIATION_DB_PORT', '5432'),
+            'database' => env('AVIATION_DB_DATABASE', 'n8n'),
+            'username' => env('AVIATION_DB_USERNAME', 'aviation_quote'),
+            'password' => env('AVIATION_DB_PASSWORD', ''),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'search_path' => 'public',
+            'sslmode' => env('AVIATION_DB_SSLMODE', 'require'),
+            'sslrootcert' => env('AVIATION_DB_SSLROOTCERT'),
+        ],
+
         'sqlsrv' => [
             'driver' => 'sqlsrv',
             'url' => env('DATABASE_URL'),

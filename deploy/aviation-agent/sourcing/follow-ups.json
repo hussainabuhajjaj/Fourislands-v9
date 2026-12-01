@@ -1,0 +1,211 @@
+{
+  "name": "Aviation Supplier Follow-up Reminders",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Daily Review",
+      "id": "daily-review",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Find Due Follow-ups",
+      "id": "find-due-follow-ups",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        250,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM aviation.due_supplier_follow_ups($1::integer, $2::integer)",
+        "options": {
+          "queryReplacement": "={{ [3, 2] }}"
+        }
+      }
+    },
+    {
+      "name": "Build Internal Reminder",
+      "id": "build-internal-reminder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const pending = $input.all().map(({ json }) => json);\nif (pending.length === 0) return [];\nconst body = pending.map(rfq =>\n  'RFQ ' + rfq.rfq_id + ' \u00b7 deal ' + rfq.deal_id + ' \u00b7 follow-up ' + rfq.follow_up_number\n).join('\\n');\nreturn [{ json: { subject: 'Supplier RFQs due for follow-up (' + pending.length + ')', body } }];"
+      }
+    },
+    {
+      "name": "Email Sourcing Reviewer",
+      "id": "email-sourcing-reviewer",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        750,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Read Agent Control').first().json.reviewer_email }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "name": "Read Agent Control",
+      "id": "read-agent-control",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        160
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT mode, reviewer_email FROM aviation.agent_control()"
+      }
+    },
+    {
+      "name": "Agents Allowed",
+      "id": "agents-allowed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        250,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ [\"draft\"].includes($json.mode) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Restore Trigger Input",
+      "id": "restore-trigger-input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $(\"Daily Review\").all();"
+      }
+    }
+  ],
+  "connections": {
+    "Daily Review": {
+      "main": [
+        [
+          {
+            "node": "Read Agent Control",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Due Follow-ups": {
+      "main": [
+        [
+          {
+            "node": "Build Internal Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Internal Reminder": {
+      "main": [
+        [
+          {
+            "node": "Email Sourcing Reviewer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Agent Control": {
+      "main": [
+        [
+          {
+            "node": "Agents Allowed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agents Allowed": {
+      "main": [
+        [
+          {
+            "node": "Restore Trigger Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Trigger Input": {
+      "main": [
+        [
+          {
+            "node": "Find Due Follow-ups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}

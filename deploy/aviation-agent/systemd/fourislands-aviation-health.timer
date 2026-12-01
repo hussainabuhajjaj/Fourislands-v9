@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the Fourislands aviation agents every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:0/5:00
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

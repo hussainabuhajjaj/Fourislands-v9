@@ -1,0 +1,7 @@
+# Financial rules
+
+- Use deterministic decimal arithmetic in Laravel with tests. OpenAI may extract values and draft wording. Pricing, FX, rounding, discounts, margins, and totals belong to code.
+- Use approved price-band, customer, condition, and urgency rules. Enforce the approved minimum margin, handling and freight amounts, and currency precision. Use an explicit stored FX rate and approved discount terms. Preserve calculation inputs, currency, rule, FX reference, and result on each quote version. Missing terms, exchange rates, or an offer that fails eligibility require review. Obtain actual rates and thresholds from approved business configuration.
+- Keep earlier document and quotation versions. A revision creates a new version. Match the accepted buyer PO to the exact sent quote version and expected client and totals before converting it to an invoice. Derive the supplier PO from the selected supplier offer and verified vendor.
+- Verify client/vendor identity and external draft status, record IDs, and use existing claims and reconciliation checks. On an ambiguous write, reconcile by the deterministic reference before retrying. Never fabricate commercial terms or external IDs.
+- Start in `app/Services/Aviation/QuoteMarginCalculator.php`, `InvoiceNinjaQuotes.php` in the same directory, the aviation controllers, and SQL migrations 006–022. Financial acceptance includes margin and FX tests, unchanged prior versions, a matching PDF, and replay without duplicate documents.

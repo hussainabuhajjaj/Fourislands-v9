@@ -316,10 +316,19 @@
                 </li>
                 @endcan
 
-                @canany(['show_quote-requests', 'show_subscribers'])
+                @canany(['show_quote-requests', 'show_subscribers', 'manage_aviation_deals'])
                 <li class="kt-menu__section">
                     <h4 class="kt-menu__section-text">Inquiries</h4>
                 </li>
+
+                @can('manage_aviation_deals')
+                    <li class="kt-menu__item">
+                        <a href="{{ route('panel.aviation-deals.index') }}" class="kt-menu__link">
+                            <i class="kt-menu__link-icon fa fa-plane"></i>
+                            <span class="kt-menu__link-text">Aviation Deals</span>
+                        </a>
+                    </li>
+                @endcan
 
                 @can('show_quote-requests')
                     <li class="kt-menu__item" aria-haspopup="true">
