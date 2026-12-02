@@ -76,6 +76,10 @@ case "$phase" in
         prerequisite=027_rfq_sent_on_send.sql
         migrations=(028_negotiation.sql)
         ;;
+    mailbox-agent)
+        prerequisite=028_negotiation.sql
+        migrations=(029_mailbox_agent.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

@@ -70,6 +70,23 @@ final class AviationDealController extends Controller
             : redirect()->route('panel.aviation-deals.board')->with('agents_saved', 'Decision recorded: '.$data['decision'].'.');
     }
 
+    public function updateAgentMailbox(Request $request): RedirectResponse
+    {
+        $data = $request->validateWithBag('mailbox', [
+            'mailbox_address' => 'nullable|email:rfc|max:254',
+            'sender_name' => 'nullable|string|max:120',
+            'signature' => 'nullable|string|max:2000',
+        ]);
+        $ok = DB::connection('aviation')->selectOne('SELECT aviation.set_agent_mailbox(?, ?, ?, ?) AS ok', [
+            $data['mailbox_address'] ?? null, $data['sender_name'] ?? null, $data['signature'] ?? null,
+            'admin:'.$request->user('admin')->getAuthIdentifier(),
+        ])?->ok;
+
+        return $ok
+            ? redirect()->route('panel.aviation-deals.index')->with('mailbox_saved', 'Mailbox settings saved.')
+            : back()->withInput()->withErrors(['mailbox_address' => 'The mailbox settings were not saved.'], 'mailbox');
+    }
+
     public function updateAgentControl(Request $request): RedirectResponse
     {
         $data = $request->validateWithBag('agents', [

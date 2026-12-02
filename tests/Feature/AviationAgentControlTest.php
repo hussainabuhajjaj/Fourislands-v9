@@ -75,6 +75,23 @@ class AviationAgentControlTest extends TestCase
             ])->assertRedirect('/panel/aviation-deals')->assertSessionHas('agents_saved', 'Agents are now send.');
     }
 
+    public function test_panel_saves_mailbox_settings_and_rejects_a_bad_address(): void
+    {
+        $db = \Mockery::mock(ConnectionInterface::class);
+        DB::partialMock()->shouldReceive('connection')->with('aviation')->once()->andReturn($db);
+        $db->shouldReceive('selectOne')->with('SELECT aviation.set_agent_mailbox(?, ?, ?, ?) AS ok',
+            ['sales@fourislands.net', 'Four Islands', "Regards\nSales", 'admin:7'])->once()->andReturn((object) ['ok' => true]);
+        $panel = $this->actingAs($this->admin(), 'admin')->withoutMiddleware(PermissionMiddleware::class);
+
+        $panel->patch('/panel/aviation-deals/agent-mailbox', [
+            'mailbox_address' => 'sales@fourislands.net', 'sender_name' => 'Four Islands', 'signature' => "Regards\nSales",
+        ])->assertRedirect('/panel/aviation-deals')->assertSessionHas('mailbox_saved');
+        $panel->patch('/panel/aviation-deals/agent-mailbox', ['mailbox_address' => 'nope'])
+            ->assertSessionHasErrors('mailbox_address', null, 'mailbox');
+        $this->assertContains('permission:manage_aviation_deals,admin',
+            app('router')->getRoutes()->getByName('panel.aviation-deals.agent-mailbox.update')->gatherMiddleware());
+    }
+
     public function test_panel_rejects_quotes_as_auto_send_and_bad_allowlist_entries(): void
     {
         DB::partialMock()->shouldReceive('connection')->with('aviation')->never();

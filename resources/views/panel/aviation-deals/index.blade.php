@@ -152,6 +152,36 @@
             </div>
             <button type="submit" class="btn btn-primary">Save agent settings</button>
         </form>
+
+        <h3 class="h5 mt-4" id="mailbox-title">Mailbox</h3>
+        <p class="fi-muted">The agents read, label and draft in your Gmail. Connect it once in
+            <a href="{{ rtrim(config('aviation.n8n_url'), '/') }}/home/credentials" target="_blank" rel="noopener">n8n credentials</a>
+            with <strong>Sign in with Google</strong> on the Gmail credential. Your password is never stored here or in n8n.</p>
+        @if (session('mailbox_saved'))
+            <div class="alert alert-success" role="status">{{ session('mailbox_saved') }}</div>
+        @endif
+        @if ($errors->mailbox->any())
+            <div class="alert alert-danger" role="alert">{{ $errors->mailbox->first() }}</div>
+        @endif
+        <form method="POST" action="{{ route('panel.aviation-deals.agent-mailbox.update') }}" aria-labelledby="mailbox-title">
+            @csrf
+            @method('PATCH')
+            <div class="form-row">
+                <div class="form-group col-md-6">
+                    <label for="mailbox-address">Live mailbox address</label>
+                    <input class="form-control" id="mailbox-address" name="mailbox_address" type="email" dir="ltr" maxlength="254" value="{{ old('mailbox_address', $control->mailbox_address ?? '') }}">
+                </div>
+                <div class="form-group col-md-6">
+                    <label for="mailbox-sender">Sender name</label>
+                    <input class="form-control" id="mailbox-sender" name="sender_name" maxlength="120" value="{{ old('sender_name', $control->sender_name ?? '') }}">
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="mailbox-signature">Signature</label>
+                <textarea class="form-control" id="mailbox-signature" name="signature" rows="4" maxlength="2000">{{ old('signature', $control->signature ?? '') }}</textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Save mailbox</button>
+        </form>
     </div>
 </section>
 @endsection

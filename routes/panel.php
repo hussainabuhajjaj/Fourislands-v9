@@ -50,6 +50,7 @@ Route::group(['prefix' => 'panel', 'as' => 'panel.'], function () {
             Route::get('/', [AviationDealController::class, 'index'])->name('index');
             Route::post('/', [AviationDealController::class, 'store'])->name('store');
             Route::patch('/agent-control', [AviationDealController::class, 'updateAgentControl'])->name('agent-control.update');
+            Route::patch('/agent-mailbox', [AviationDealController::class, 'updateAgentMailbox'])->name('agent-mailbox.update');
             Route::get('/board', [AviationDealController::class, 'board'])->name('board');
             Route::post('/approvals/{approval}/decide', [AviationDealController::class, 'decideApproval'])
                 ->whereNumber('approval')->name('approvals.decide');
