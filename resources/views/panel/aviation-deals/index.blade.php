@@ -106,7 +106,7 @@
     </div>
     <div class="kt-portlet__body">
         @if ($control?->changed_by)
-            <p class="fi-muted">Changed by {{ $control->changed_by }} at <span class="fi-num">{{ $control->changed_at }}</span></p>
+            <p class="fi-muted">Changed by {{ $control->changed_by }} at <span class="fi-num">{{ $control->changed_at ? \Carbon\Carbon::parse($control->changed_at)->format('j M Y, H:i') : '' }}</span></p>
         @endif
         @if (session('agents_saved'))
             <div class="alert alert-success" role="status">{{ session('agents_saved') }}</div>

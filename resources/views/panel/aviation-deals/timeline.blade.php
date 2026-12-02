@@ -18,7 +18,7 @@
                     <tbody>
                     @foreach (array_slice($timeline, 0, 50) as $event)
                         <tr>
-                            <td data-label="Recorded time">{{ $event->occurred_at ?? '—' }}</td>
+                            <td data-label="Recorded time">{{ $event->occurred_at ? \Carbon\Carbon::parse($event->occurred_at)->format('j M Y, H:i') : '—' }}</td>
                             <td data-label="Activity">{{ $event->label }}</td>
                             <td data-label="Reference">{{ $event->reference }}</td>
                             <td data-label="Status">

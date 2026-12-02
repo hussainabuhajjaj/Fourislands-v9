@@ -45,7 +45,7 @@
                         <div class="fi-approval__what">{{ $messageType($approval->message_type) }}</div>
                         <div class="fi-approval__meta">
                             <a href="{{ route('panel.aviation-deals.show', $approval->deal_id) }}"><bdi>{{ $approval->part_number }}</bdi> · Deal #{{ $approval->deal_id }}</a>
-                            · waiting since <span class="fi-num">{{ $approval->requested_at }}</span>
+                            · waiting since <span class="fi-num">{{ \Carbon\Carbon::parse($approval->requested_at)->format('j M Y, H:i') }}</span>
                         </div>
                     </div>
                     <div class="fi-approval__actions">
@@ -93,7 +93,7 @@
                         <td data-label="Last action">
                             @if ($deal->last_action)
                                 {{ $humanize($deal->last_action) }}
-                                <span class="d-block fi-muted">{{ $deal->last_actor }} · <span class="fi-num">{{ $deal->last_at }}</span></span>
+                                <span class="d-block fi-muted">{{ $deal->last_actor }} · <span class="fi-num">{{ $deal->last_at ? \Carbon\Carbon::parse($deal->last_at)->format('j M Y, H:i') : '' }}</span></span>
                             @else
                                 <span class="fi-muted">No activity recorded</span>
                             @endif
