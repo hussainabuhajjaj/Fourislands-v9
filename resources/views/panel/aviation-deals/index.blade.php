@@ -10,7 +10,7 @@
                 <span class="text-muted">Changed by {{ $control->changed_by }} at {{ $control->changed_at }}.</span>
             @endif
         </p>
-        <p class="text-muted small">Paused stops every agent. Shadow reads and records intake for review without labels, drafts or emails. Draft allows unsent drafts only. Nothing is ever sent automatically.</p>
+        <p class="text-muted small">Paused stops every agent. Shadow reads and records intake for review without labels, drafts or emails. Draft prepares unsent drafts only. Send also sends approved messages and the routine types ticked below; quotes and prices always wait for your approval on the Agent Board.</p>
         @if (session('agents_saved'))
             <div class="alert alert-success" role="status">{{ session('agents_saved') }}</div>
         @endif
@@ -23,7 +23,7 @@
             <div class="form-group col-md-3">
                 <label for="agent-mode">Mode</label>
                 <select class="form-control" id="agent-mode" name="mode" required>
-                    @foreach (['paused' => 'Paused (kill switch)', 'shadow' => 'Shadow (read and record only)', 'draft' => 'Draft (unsent drafts only)'] as $value => $label)
+                    @foreach (['paused' => 'Paused (kill switch)', 'shadow' => 'Shadow (read and record only)', 'draft' => 'Draft (unsent drafts only)', 'send' => 'Send (approved and routine messages)'] as $value => $label)
                         <option value="{{ $value }}" @selected(old('mode', $control->mode ?? 'paused') === $value)>{{ $label }}</option>
                     @endforeach
                 </select>
@@ -31,6 +31,20 @@
             <div class="form-group col-md-5">
                 <label for="agent-reviewer">Reviewer email for agent notifications</label>
                 <input class="form-control" id="agent-reviewer" name="reviewer_email" type="email" maxlength="254" value="{{ old('reviewer_email', $control->reviewer_email ?? '') }}">
+            </div>
+            <fieldset class="form-group col-md-4">
+                <legend class="col-form-label pt-0">Send automatically (routine only)</legend>
+                @foreach (['intake_acknowledgement' => 'Buyer acknowledgements', 'supplier_rfq' => 'Supplier RFQs'] as $type => $label)
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="auto-{{ $type }}" name="auto_send_types[]" value="{{ $type }}"
+                            @checked(in_array($type, old('auto_send_types', isset($control->auto_send_types) ? explode(',', trim($control->auto_send_types, '{}')) : []), true))>
+                        <label class="form-check-label" for="auto-{{ $type }}">{{ $label }}</label>
+                    </div>
+                @endforeach
+            </fieldset>
+            <div class="form-group col-md-6">
+                <label for="agent-allowlist">Only send to (one address or @domain per line; empty sends to anyone)</label>
+                <textarea class="form-control" id="agent-allowlist" name="recipient_allowlist" rows="2" maxlength="2000">{{ old('recipient_allowlist', isset($control->recipient_allowlist) ? str_replace(',', "\n", trim($control->recipient_allowlist, '{}')) : '') }}</textarea>
             </div>
             <div class="form-group col-md-2">
                 <button type="submit" class="btn btn-primary">Save</button>

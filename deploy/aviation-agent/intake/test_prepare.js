@@ -26,7 +26,16 @@ assert.deepEqual(classification.parts.map(part => [part.part_number, part.quanti
 gmail.payload.headers[0].value = 'buyer@example.test';
 gmail.payload.body.data = Buffer.from('Please quote two NE units of AB-123.').toString('base64url');
 assert.equal(prepare(gmail).json.schema.properties.category.enum[0], 'buy_request');
-console.log('Website, marketplace format, and generic classification routing passed.');
+const intake = JSON.parse(read('workflow.json'));
+const next = name => intake.connections[name].main[0].map(link => link.node);
+assert.deepEqual(next('Gmail Restore Trigger Input'), ['Search Gmail']);
+assert.deepEqual(next('Search Gmail'), ['Split Messages']);
+assert.deepEqual(next('Skip Recorded'), ['Get Gmail Message']);
+assert.match(intake.nodes.find(node => node.name === 'Search Gmail').parameters.url, /q=label%3AIntake%20-label%3AProcessed$/);
+const split = new Function('$json', intake.nodes.find(node => node.name === 'Split Messages').parameters.jsCode);
+assert.deepEqual(split({ messages: [{ id: 'a', threadId: 't' }] }), [{ json: { id: 'a' } }]);
+assert.deepEqual(split({ resultSizeEstimate: 0 }), []);
+console.log('Website, marketplace format, and generic classification routing and paused-mail pickup passed.');
 
 const workflow = JSON.parse(read('workflow.json'));
 assert.equal(workflow.active, false);
@@ -57,7 +66,7 @@ for (const source of ['Gmail', 'Website']) {
   assert.equal(workflow.connections[source + ' Intake'].main[0][0].node, source + ' Read Agent Control');
   const allowed = new Function('$json', 'return ' + workflow.nodes.find(node => node.name === source + ' Agents Allowed')
     .parameters.conditions.conditions[0].leftValue.slice(3, -2));
-  assert.deepEqual(['paused', 'shadow', 'draft'].map(mode => allowed({mode})), [false, true, true]);
+  assert.deepEqual(['paused', 'shadow', 'draft', 'send'].map(mode => allowed({mode})), [false, true, true, true]);
 }
 assert.equal(workflow.connections['Website Agents Allowed'].main[1][0].node, 'Respond Agents Paused');
 assert.equal(workflow.nodes.find(node => node.name === 'Respond Agents Paused').parameters.options.responseCode, 423);
@@ -68,6 +77,7 @@ assert.deepEqual(workflow.connections['Draft Mode'].main, [[{node: 'List Gmail L
 const control = mode => () => ({first: () => ({json: {mode, reviewer_email: null}})});
 assert.equal(condition('Draft Mode')(control('shadow')), false);
 assert.equal(condition('Draft Mode')(control('draft')), true);
+assert.equal(condition('Draft Mode')(control('send')), true);
 assert.match(workflow.nodes.find(node => node.name === 'Eligible Draft').parameters.conditions.conditions[0].leftValue,
   /reviewer_email/);
 console.log('Intake agent-control gates and shadow mode verified.');

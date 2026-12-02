@@ -27,7 +27,7 @@ class AviationQuoteMarginTest extends TestCase
     {
         $this->assertSame([
             'currency' => 'USD', 'rule_id' => 1, 'exchange_rate_id' => 5,
-            'cost' => '262.25', 'price' => '327.82', 'margin' => '65.57',
+            'cost' => '262.25', 'price' => '314.70', 'margin' => '52.45',
         ], app(QuoteMarginCalculator::class)->calculate($this->input()));
     }
 
@@ -54,7 +54,7 @@ class AviationQuoteMarginTest extends TestCase
 
         $this->assertSame([
             'currency' => 'USD', 'rule_id' => 1, 'exchange_rate_id' => null,
-            'cost' => '1.01', 'price' => '1.27', 'margin' => '0.26',
+            'cost' => '1.01', 'price' => '1.22', 'margin' => '0.21',
         ], app(QuoteMarginCalculator::class)->calculate($input));
     }
 

@@ -147,6 +147,13 @@ final class InvoiceNinjaQuotes
             if (! $this->validId($vendorId)) {
                 throw new RuntimeException('Invoice Ninja vendor registration requires reconciliation.');
             }
+            // Invoice Ninja ignores send_email on create; switch it off so no one emails a supplier by one click.
+            $contact = $created->json('data.contacts.0');
+            if (($contact['send_email'] ?? false) !== false && $this->validId($contact['id'] ?? null)) {
+                $this->requireSuccess($this->request()->acceptJson()->put("/api/v1/vendors/{$vendorId}", [
+                    'contacts' => [['id' => $contact['id'], 'email' => $email, 'send_email' => false]],
+                ]));
+            }
         }
 
         if ($currencyId !== null) {

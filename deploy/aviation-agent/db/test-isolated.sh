@@ -3,6 +3,8 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
 # A private socket directory and disabled TCP listener keep this cluster local.
+# PostgreSQL on macOS stops with "postmaster became multithreaded" without a C locale.
+export LC_ALL=C
 unset PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGSERVICE PGSERVICEFILE PGOPTIONS
 umask 077
 work=$(mktemp -d /tmp/fourislands-db.XXXXXX)
@@ -24,7 +26,7 @@ bash migrate.sh "${connection[@]}" > "$work/migrations.log" 2>&1 || {
     exit 1
 }
 psql -X -v ON_ERROR_STOP=1 "${connection[@]}" -f seed.sql >/dev/null
-for fixture in test.sql test_intake.sql test_sourcing.sql test_quote_margin_inputs.sql test_fulfillment.sql test_agent_controls.sql; do
+for fixture in test.sql test_intake.sql test_sourcing.sql test_quote_margin_inputs.sql test_fulfillment.sql test_agent_controls.sql test_agent_board.sql test_agent_sending.sql test_negotiation.sql; do
     printf 'Running %s\n' "$fixture"
     psql -X -v ON_ERROR_STOP=1 "${connection[@]}" -f "$fixture"
 done

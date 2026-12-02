@@ -64,7 +64,8 @@ final class QuoteMarginCalculator
         $scale = $data['currency_places'];
         $cost = $convertedCost->plus($rule['handling_fee'])->plus($rule['freight_fee'])
             ->toScale($scale, RoundingMode::Ceiling);
-        $percentagePrice = $cost->dividedBy(BigDecimal::one()->minus($rule['margin_rate']), $scale, RoundingMode::Ceiling);
+        // margin_rate is markup on cost (decided 2 December 2026): 0.15 on 1000 quotes 1150.
+        $percentagePrice = $cost->multipliedBy(BigDecimal::one()->plus($rule['margin_rate']))->toScale($scale, RoundingMode::Ceiling);
         $minimumPrice = $cost->plus($rule['min_margin'])->toScale($scale, RoundingMode::Ceiling);
         $price = BigDecimal::max($percentagePrice, $minimumPrice);
 

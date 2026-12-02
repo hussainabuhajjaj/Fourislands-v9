@@ -319,6 +319,17 @@
                                             <button type="submit" class="btn btn-outline-primary btn-sm">Record PO</button>
                                         </form>
                                     </details>
+                                    @if ($canPrice)
+                                        <details class="mt-2">
+                                            <summary>Record buyer counter-offer</summary>
+                                            <form class="mt-2" method="POST" action="{{ route('panel.aviation-deals.quotes.negotiate', [$deal->id, $quote->id]) }}">
+                                                @csrf
+                                                <label for="buyer-offer-{{ $quote->id }}">Buyer offer ({{ $quote->currency }}, total)</label>
+                                                <input class="form-control form-control-sm mb-2" id="buyer-offer-{{ $quote->id }}" name="buyer_offer" inputmode="decimal" pattern="\d{1,14}(\.\d{1,4})?" required>
+                                                <button type="submit" class="btn btn-outline-primary btn-sm">Propose reply</button>
+                                            </form>
+                                        </details>
+                                    @endif
                                 @endif
                             </td>
                         </tr>
@@ -328,6 +339,27 @@
                 </tbody>
             </table>
         </div>
+        @if ($negotiations)
+            <h3 class="h5 mt-3">Negotiation</h3>
+            <p class="text-muted small">Counter-offers stay between cost + 15% and cost + 30%. Every new price still needs your approval above.</p>
+            <div class="table-responsive">
+                <table class="table table-sm">
+                    <thead><tr><th scope="col">On</th><th scope="col">Buyer offer</th><th scope="col">Floor</th><th scope="col">Proposal</th><th scope="col">New version</th><th scope="col">By</th></tr></thead>
+                    <tbody>
+                        @foreach ($negotiations as $round)
+                            <tr>
+                                <td>V{{ $round->base_version }}</td>
+                                <td>{{ $round->buyer_offer }}</td>
+                                <td>{{ $round->floor_price }}</td>
+                                <td>{{ $round->decision === 'refer' ? 'Your decision' : ucfirst($round->decision).' at '.$round->proposed_price }}</td>
+                                <td>{{ $round->quote_version ? 'V'.$round->quote_version : '—' }}</td>
+                                <td>{{ $round->actor }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
     </div>
 </section>
 <section class="card mt-4">

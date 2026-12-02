@@ -107,7 +107,7 @@
           "combinator": "and",
           "conditions": [
             {
-              "leftValue": "={{ [\"draft\"].includes($json.mode) }}",
+              "leftValue": "={{ [\"draft\", \"send\"].includes($json.mode) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -204,7 +204,7 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "saveDataErrorExecution": "none",
+    "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "none",
     "saveManualExecutions": false
   }

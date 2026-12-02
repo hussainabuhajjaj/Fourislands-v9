@@ -187,6 +187,22 @@ class AviationInvoiceNinjaTest extends TestCase
             && $request->url() === self::ORIGIN.'/api/v1/vendors/fixtureVendor' && $request->data() === ['currency_id' => '1']);
     }
 
+    public function test_new_vendor_contact_has_send_email_switched_off(): void
+    {
+        Http::preventStrayRequests();
+        $contact = ['id' => 'fixtureContact', 'email' => 'supplier@example.test'];
+        $vendor = ['id' => 'fixtureVendor', 'number' => 'FI-VENDOR-abc', 'is_deleted' => false, 'archived_at' => 0];
+        Http::fake([
+            self::ORIGIN.'/api/v1/vendors?*' => Http::response(['data' => [], 'meta' => ['pagination' => ['total' => 0]]]),
+            self::ORIGIN.'/api/v1/vendors' => Http::response(['data' => $vendor + ['contacts' => [$contact + ['send_email' => true]]]]),
+            self::ORIGIN.'/api/v1/vendors/fixtureVendor' => Http::response(['data' => $vendor + ['contacts' => [$contact + ['send_email' => false]]]]),
+        ]);
+
+        app(InvoiceNinjaQuotes::class)->getOrRegisterSupplierVendor('Supplier', 'supplier@example.test');
+        Http::assertSent(fn (Request $request) => $request->method() === 'PUT'
+            && $request->data() === ['contacts' => [['id' => 'fixtureContact', 'email' => 'supplier@example.test', 'send_email' => false]]]);
+    }
+
     public function test_vendor_created_by_a_person_keeps_its_currency(): void
     {
         Http::preventStrayRequests();

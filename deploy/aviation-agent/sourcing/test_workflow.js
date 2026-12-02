@@ -49,7 +49,7 @@ assert.throws(() => verifyReply({...reply, sender: 'Invalid <buyer@example.test>
 console.log('Internal follow-up digest and verified supplier reply inputs passed.');
 
 const gates = {draft: [workflow, reminders], review: [replies]};
-for (const [mode, flows] of Object.entries({draft: ['draft'], review: ['shadow', 'draft']})) {
+for (const [mode, flows] of Object.entries({draft: ['draft', 'send'], review: ['shadow', 'draft', 'send']})) {
   for (const flow of gates[mode]) {
     const trigger = flow.nodes.find(node => /Trigger$/.test(node.type) || node.type.endsWith('scheduleTrigger'));
     const read = flow.nodes.find(node => node.name === 'Read Agent Control');
@@ -59,7 +59,7 @@ for (const [mode, flows] of Object.entries({draft: ['draft'], review: ['shadow',
     assert.equal(read.executeOnce, true);
     assert.match(read.parameters.query, /aviation\.agent_control\(\)/);
     const allowed = new Function('$json', 'return ' + check.parameters.conditions.conditions[0].leftValue.slice(3, -2));
-    for (const state of ['paused', 'shadow', 'draft', undefined]) {
+    for (const state of ['paused', 'shadow', 'draft', 'send', undefined]) {
       assert.equal(allowed({mode: state}), flows.includes(state), flow.name + ' in ' + state);
     }
     assert.deepEqual(flow.connections[check.name].main, [[{node: restore.name, type: 'main', index: 0}]], 'false branch stops');

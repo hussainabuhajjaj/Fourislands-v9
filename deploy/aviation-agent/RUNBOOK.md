@@ -310,23 +310,19 @@ reach PostgreSQL through the private Docker bridge. Configure Laravel with
 The VPS-local hostname matches the server certificate. Reverify the hosts
 entry and certificate after a container replacement or network change.
 The quote role accepts only TLS connections from the host bridge gateway.
+Staging caches Laravel's config: after any change to its `.env` (for example a new
+Invoice Ninja token), run `sudo -u froot php artisan config:cache` in
+`/home/froot/public_html`, or the old value stays in use.
 Do not publish a PostgreSQL port.
 Use the same request key to retrieve a saved draft even after supplier
 quote expiry. Changing the supplier quote, target currency, precision, or
 exchange rate requires a new key. An approval or export is a separate action.
 
-Run these commands from `deploy/aviation-agent/quote` in a Python virtual environment:
-
-```sh
-python -m pip install -r requirements.txt httpx==0.28.1
-python -m unittest -v test_margin
-python -m uvicorn app:app --host 127.0.0.1 --port 8001
-```
-
-`POST /calculate` accepts decimal amounts as JSON strings. The trusted caller
-provides approved margin-rule records, the quote currency's precision, and,
-for cross-currency quotes, the approved exchange-rate record in the requested
-direction. Migration 006 stores exchange rates and gives quotes references
+Laravel's `QuoteMarginCalculator` is the only price calculator. It takes
+decimal amounts as strings, the approved margin-rule records, the quote
+currency's precision and, for cross-currency quotes, the approved
+exchange-rate record in the requested direction. `margin_rate` is markup on
+cost: 0.15 on a cost of 1000 quotes 1150. Migration 006 stores exchange rates and gives quotes references
 to their rule and rate. Migration 007 adds explicit rule approval and a
 PostgreSQL lookup for eligible quotes.
 

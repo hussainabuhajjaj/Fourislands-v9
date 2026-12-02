@@ -50,6 +50,9 @@ Route::group(['prefix' => 'panel', 'as' => 'panel.'], function () {
             Route::get('/', [AviationDealController::class, 'index'])->name('index');
             Route::post('/', [AviationDealController::class, 'store'])->name('store');
             Route::patch('/agent-control', [AviationDealController::class, 'updateAgentControl'])->name('agent-control.update');
+            Route::get('/board', [AviationDealController::class, 'board'])->name('board');
+            Route::post('/approvals/{approval}/decide', [AviationDealController::class, 'decideApproval'])
+                ->whereNumber('approval')->name('approvals.decide');
             Route::get('/{deal}', [AviationDealController::class, 'show'])->whereNumber('deal')->name('show');
             Route::post('/{deal}/suppliers', [AviationDealController::class, 'storeSupplier'])->whereNumber('deal')->name('suppliers.store');
             Route::patch('/{deal}/buyer', [AviationDealController::class, 'updateBuyer'])->whereNumber('deal')->name('buyer.update');
@@ -71,6 +74,8 @@ Route::group(['prefix' => 'panel', 'as' => 'panel.'], function () {
                 ->whereNumber(['deal', 'offer'])->middleware('throttle:30,1')->name('offers.price');
             Route::post('/{deal}/quotes/{quote}/approve', [AviationDealController::class, 'approveBuyerQuote'])
                 ->whereNumber(['deal', 'quote'])->name('quotes.approve');
+            Route::post('/{deal}/quotes/{quote}/negotiate', [AviationDealController::class, 'negotiate'])
+                ->whereNumber(['deal', 'quote'])->name('quotes.negotiate');
             Route::post('/{deal}/quotes/{quote}/document', [AviationDealDocumentController::class, 'quotePdf'])
                 ->whereNumber(['deal', 'quote'])->middleware('throttle:30,1')->name('quotes.document');
             Route::post('/{deal}/quotes/{quote}/gmail-draft', [AviationDealDocumentController::class, 'requestBuyerDraft'])

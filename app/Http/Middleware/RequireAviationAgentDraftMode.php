@@ -11,9 +11,9 @@ final class RequireAviationAgentDraftMode
 {
     public function handle(Request $request, Closure $next): Response
     {
-        // Agent API calls create external drafts, so they run only in draft mode; paused and shadow fail closed.
+        // Agent API calls create external drafts, so they run only in draft or send mode; paused and shadow fail closed.
         $mode = DB::connection('aviation')->selectOne('SELECT mode FROM aviation.agent_control()')?->mode;
-        abort_unless($mode === 'draft', 423, 'Aviation agents are '.($mode ?? 'paused').'.');
+        abort_unless(in_array($mode, ['draft', 'send'], true), 423, 'Aviation agents are '.($mode ?? 'paused').'.');
 
         return $next($request);
     }

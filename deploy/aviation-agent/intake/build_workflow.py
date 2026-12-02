@@ -40,14 +40,21 @@ def gmail(name, url, body=None):
     node(name, "httpRequest", 4.2, parameters)
 
 
-node("Gmail Intake", "gmailTrigger", 1.2, {
-    "pollTimes": {"item": [{"mode": "everyMinute"}]},
-    "filters": {"q": "label:Intake -label:Processed"},
-})
+# A search, not the Gmail trigger: mail that arrived while agents were paused is still unprocessed and is found later.
+node("Gmail Intake", "scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "minutes", "minutesInterval": 1}]}})
 node("Website Intake", "webhook", 2, {
     "httpMethod": "POST", "path": "aviation-inquiry", "authentication": "headerAuth",
     "responseMode": "responseNode",
 }, webhookId="aviation-inquiry")
+gmail("Search Gmail", "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=20&q=" + "label%3AIntake%20-label%3AProcessed")
+node("Split Messages", "code", 2, {"mode": "runOnceForAllItems",
+     "jsCode": "return ($json.messages ?? []).map(message => ({json: {id: message.id}}));"})
+# Shadow mode records without labelling; skipping recorded mail avoids classifying it again every minute.
+node("Skip Recorded", "postgres", 2.6, {
+    "operation": "executeQuery",
+    "query": "SELECT $1::text AS id WHERE NOT EXISTS (SELECT FROM aviation.intake_events WHERE source = 'gmail' AND event_id = $1)",
+    "options": {"queryReplacement": "={{ [$json.id] }}"},
+})
 gmail("Get Gmail Message", "={{ 'https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent($json.id) + '?format=full' }}")
 code("Prepare Intake", (directory / "prepare.js").read_text())
 node("Needs Classifier", "if", 2.2, {"conditions": {
@@ -92,7 +99,7 @@ def branch(name, expression):
 
 branch("Is Gmail", "={{ $('Prepare Intake').item.json.source === 'gmail' }}")
 # Shadow mode records intake only; labels, drafts and notifications need draft mode.
-branch("Draft Mode", "={{ $('Gmail Read Agent Control').first().json.mode === 'draft' }}")
+branch("Draft Mode", "={{ ['draft', 'send'].includes($('Gmail Read Agent Control').first().json.mode) }}")
 node("Respond Agents Paused", "respondToWebhook", 1.4, {
     "respondWith": "json", "responseBody": "={{ JSON.stringify({ accepted: false, reason: 'agents_paused' }) }}",
     "options": {"responseCode": 423},
@@ -156,7 +163,8 @@ node("Notify Draft Reviewer", "gmail", 2.1, {
     "options": {"appendAttribution": False},
 })
 for start, end, branch in [
-    ("Gmail Intake", "Get Gmail Message", 0), ("Get Gmail Message", "Prepare Intake", 0),
+    ("Gmail Intake", "Search Gmail", 0), ("Search Gmail", "Split Messages", 0), ("Split Messages", "Skip Recorded", 0),
+    ("Skip Recorded", "Get Gmail Message", 0), ("Get Gmail Message", "Prepare Intake", 0),
     ("Website Intake", "Prepare Intake", 0), ("Prepare Intake", "Needs Classifier", 0),
     ("Needs Classifier", "Classify", 0), ("Needs Classifier", "Record Intake", 1),
     ("Classify", "Read Classification", 0), ("Read Classification", "Record Intake", 0),
@@ -171,8 +179,8 @@ for start, end, branch in [
 
 workflow = {"name": "Aviation Intake", "active": False, "nodes": nodes,
             "connections": connections, "settings": {"executionOrder": "v1",
-            "saveDataErrorExecution": "none", "saveDataSuccessExecution": "none",
+            "saveDataErrorExecution": "all", "saveDataSuccessExecution": "none",
             "saveManualExecutions": False}}
-add_gate(workflow, "Gmail Intake", ["shadow", "draft"], prefix="Gmail ")
-add_gate(workflow, "Website Intake", ["shadow", "draft"], prefix="Website ", blocked="Respond Agents Paused")
+add_gate(workflow, "Gmail Intake", ["shadow", "draft", "send"], prefix="Gmail ")
+add_gate(workflow, "Website Intake", ["shadow", "draft", "send"], prefix="Website ", blocked="Respond Agents Paused")
 print(json.dumps(workflow, indent=2))

@@ -60,6 +60,22 @@ case "$phase" in
         prerequisite=023_shipping_readiness.sql
         migrations=(024_agent_controls.sql)
         ;;
+    agent-board)
+        prerequisite=024_agent_controls.sql
+        migrations=(025_agent_board.sql)
+        ;;
+    agent-sending)
+        prerequisite=025_agent_board.sql
+        migrations=(026_agent_sending.sql)
+        ;;
+    rfq-sent)
+        prerequisite=026_agent_sending.sql
+        migrations=(027_rfq_sent_on_send.sql)
+        ;;
+    negotiation)
+        prerequisite=027_rfq_sent_on_send.sql
+        migrations=(028_negotiation.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

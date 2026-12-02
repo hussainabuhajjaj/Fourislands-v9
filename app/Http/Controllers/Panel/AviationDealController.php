@@ -31,15 +31,60 @@ final class AviationDealController extends Controller
         return view('panel.aviation-deals.index', compact('deals', 'control'));
     }
 
+    public function board(): View
+    {
+        $db = DB::connection('aviation');
+
+        return view('panel.aviation-deals.board', [
+            'deals' => $db->select('SELECT * FROM aviation.panel_agent_board()'),
+            'approvals' => $db->select('SELECT * FROM aviation.panel_pending_approvals()'),
+            'control' => $db->selectOne('SELECT * FROM aviation.agent_control()'),
+        ]);
+    }
+
+    public function decideApproval(Request $request, int $approval): RedirectResponse
+    {
+        $data = $request->validate(['decision' => 'required|in:approved,rejected']);
+        $id = DB::connection('aviation')->selectOne('SELECT aviation.decide_panel_approval(?, ?, ?) AS id', [
+            $approval, $data['decision'], 'admin:'.$request->user('admin')->getAuthIdentifier(),
+        ])?->id;
+
+        return $id === null
+            ? back()->withErrors(['approval' => 'This decision was already made or the item no longer exists.'])
+            : redirect()->route('panel.aviation-deals.board')->with('agents_saved', 'Decision recorded: '.$data['decision'].'.');
+    }
+
     public function updateAgentControl(Request $request): RedirectResponse
     {
         $data = $request->validateWithBag('agents', [
-            'mode' => 'required|in:paused,shadow,draft',
+            'mode' => 'required|in:paused,shadow,draft,send',
             'reviewer_email' => 'nullable|email:rfc|max:254',
+            'auto_send_types' => 'array',
+            'auto_send_types.*' => 'in:intake_acknowledgement,supplier_rfq',
+            'recipient_allowlist' => ['nullable', 'string', 'max:2000'],
         ]);
-        $mode = DB::connection('aviation')->selectOne('SELECT aviation.set_agent_control(?, ?, ?) AS mode', [
-            $data['mode'], $data['reviewer_email'] ?? null, 'admin:'.$request->user('admin')->getAuthIdentifier(),
-        ])?->mode;
+        // One entry per line or comma: a full address or @domain.
+        $allowlist = preg_split('/[\s,]+/', strtolower($data['recipient_allowlist'] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
+        if (array_filter($allowlist, fn ($entry) => ! preg_match('/\A[a-z0-9._%+-]*@[a-z0-9.-]+\.[a-z]{2,}\z/', $entry))) {
+            return back()->withInput()->withErrors(['recipient_allowlist' => 'Use full addresses or @domain entries only.'], 'agents');
+        }
+        $actor = 'admin:'.$request->user('admin')->getAuthIdentifier();
+        $db = DB::connection('aviation');
+        try {
+            $mode = $db->transaction(function () use ($db, $data, $allowlist, $actor) {
+                $mode = $db->selectOne('SELECT aviation.set_agent_control(?, ?, ?) AS mode', [$data['mode'], $data['reviewer_email'] ?? null, $actor])?->mode;
+                $policy = $db->selectOne('SELECT aviation.set_agent_send_policy(CAST(? AS text[]), CAST(? AS text[]), ?) AS ok', [
+                    '{'.implode(',', $data['auto_send_types'] ?? []).'}', '{'.implode(',', $allowlist).'}', $actor,
+                ])?->ok;
+                if ($mode === null || ! $policy) {
+                    throw new InvalidArgumentException('Agent control rejected.');
+                }
+
+                return $mode;
+            });
+        } catch (InvalidArgumentException) {
+            $mode = null;
+        }
         if ($mode === null) {
             return back()->withErrors(['mode' => 'The agent control was not changed.'], 'agents');
         }
@@ -64,6 +109,7 @@ final class AviationDealController extends Controller
         $offers = $db->select('SELECT * FROM aviation.panel_supplier_offers(?)', [$deal->id]);
 
         $quotes = $db->select('SELECT * FROM aviation.panel_buyer_quotes(?)', [$deal->id]);
+        $negotiations = $db->select('SELECT * FROM aviation.panel_negotiation_rounds(?)', [$deal->id]);
         $rates = $db->select('SELECT * FROM aviation.panel_offer_exchange_rates(?)', [$deal->id]);
 
         $order = $db->selectOne('SELECT * FROM aviation.panel_deal_orders(?)', [$deal->id]);
@@ -80,7 +126,7 @@ final class AviationDealController extends Controller
         $timeline = $db->select('SELECT * FROM aviation.panel_deal_timeline(?, ?, ?)',
             [$deal->id, $timelineKind, ($timelinePage - 1) * 50]);
 
-        return view('panel.aviation-deals.show', compact('deal', 'suppliers', 'offers', 'quotes', 'rates', 'order', 'fulfillment',
+        return view('panel.aviation-deals.show', compact('deal', 'suppliers', 'offers', 'quotes', 'negotiations', 'rates', 'order', 'fulfillment',
             'shipping', 'documents', 'shippingIssues', 'timelineKinds', 'timelineKind', 'timelinePage', 'timeline'));
     }
 
@@ -290,6 +336,27 @@ final class AviationDealController extends Controller
 
         return redirect()->route('panel.aviation-deals.show', $deal)
             ->with('marketplace_saved', 'Buyer quote version approved for export.');
+    }
+
+    public function negotiate(Request $request, int $deal, int $quote): RedirectResponse
+    {
+        $offer = $request->validate(['buyer_offer' => ['required', 'string', 'regex:/\A\d{1,14}(?:\.\d{1,4})?\z/']])['buyer_offer'];
+        $round = DB::connection('aviation')->selectOne(
+            'SELECT * FROM aviation.propose_negotiation(?, ?, CAST(? AS numeric), ?)',
+            [$deal, $quote, $offer, 'admin:'.$request->user('admin')->getAuthIdentifier()],
+        );
+        if ($round?->id === null) {
+            return back()->withErrors(['quote' => 'Counter-offers apply only to a quote the buyer received while the deal is quoted.'], 'pricing');
+        }
+
+        $message = match (true) {
+            $round->decision === 'refer' => 'This quote is already below cost + 15%. Decide the reply yourself.',
+            $round->quote_id === null => 'The buyer offer meets the quoted price. No new version is needed.',
+            $round->decision === 'accept' => "The offer {$round->proposed_price} is inside the 15–30% band. A new version is ready for your approval.",
+            default => "The offer is below cost + 15%. Counter-offer {$round->proposed_price} is ready for your approval.",
+        };
+
+        return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved', $message);
     }
 
     public function store(Request $request): RedirectResponse

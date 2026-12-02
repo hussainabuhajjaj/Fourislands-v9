@@ -5,22 +5,20 @@
     {
       "name": "Gmail Intake",
       "id": "gmail-intake",
-      "type": "n8n-nodes-base.gmailTrigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
         0,
         0
       ],
       "parameters": {
-        "pollTimes": {
-          "item": [
+        "rule": {
+          "interval": [
             {
-              "mode": "everyMinute"
+              "field": "minutes",
+              "minutesInterval": 1
             }
           ]
-        },
-        "filters": {
-          "q": "label:Intake -label:Processed"
         }
       }
     },
@@ -42,13 +40,59 @@
       "webhookId": "aviation-inquiry"
     },
     {
-      "name": "Get Gmail Message",
-      "id": "get-gmail-message",
+      "name": "Search Gmail",
+      "id": "search-gmail",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
         500,
         0
+      ],
+      "parameters": {
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=20&q=label%3AIntake%20-label%3AProcessed",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2"
+      }
+    },
+    {
+      "name": "Split Messages",
+      "id": "split-messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return ($json.messages ?? []).map(message => ({json: {id: message.id}}));"
+      }
+    },
+    {
+      "name": "Skip Recorded",
+      "id": "skip-recorded",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1000,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT $1::text AS id WHERE NOT EXISTS (SELECT FROM aviation.intake_events WHERE source = 'gmail' AND event_id = $1)",
+        "options": {
+          "queryReplacement": "={{ [$json.id] }}"
+        }
+      }
+    },
+    {
+      "name": "Get Gmail Message",
+      "id": "get-gmail-message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        240
       ],
       "parameters": {
         "url": "={{ 'https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent($json.id) + '?format=full' }}",
@@ -62,8 +106,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        750,
-        0
+        250,
+        240
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
@@ -76,8 +120,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1000,
-        0
+        500,
+        240
       ],
       "parameters": {
         "conditions": {
@@ -105,7 +149,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        0,
+        750,
         240
       ],
       "parameters": {
@@ -124,7 +168,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        250,
+        1000,
         240
       ],
       "parameters": {
@@ -138,8 +182,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        500,
-        240
+        0,
+        480
       ],
       "parameters": {
         "operation": "executeQuery",
@@ -155,8 +199,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        750,
-        240
+        250,
+        480
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
@@ -169,8 +213,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1000,
-        240
+        500,
+        480
       ],
       "parameters": {
         "conditions": {
@@ -198,7 +242,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        0,
+        750,
         480
       ],
       "parameters": {
@@ -208,7 +252,7 @@
           },
           "conditions": [
             {
-              "leftValue": "={{ $('Gmail Read Agent Control').first().json.mode === 'draft' }}",
+              "leftValue": "={{ ['draft', 'send'].includes($('Gmail Read Agent Control').first().json.mode) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -227,7 +271,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        250,
+        1000,
         480
       ],
       "parameters": {
@@ -244,8 +288,8 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        500,
-        480
+        0,
+        720
       ],
       "parameters": {
         "respondWith": "json",
@@ -259,8 +303,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        750,
-        480
+        250,
+        720
       ],
       "parameters": {
         "url": "https://gmail.googleapis.com/gmail/v1/users/me/labels",
@@ -274,8 +318,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1000,
-        480
+        500,
+        720
       ],
       "parameters": {
         "url": "={{ 'https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent($('Prepare Gmail Action').item.json.id) + '/modify' }}",
@@ -293,7 +337,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        0,
+        750,
         720
       ],
       "parameters": {
@@ -322,7 +366,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        250,
+        1000,
         720
       ],
       "parameters": {
@@ -339,8 +383,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        500,
-        720
+        0,
+        960
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
@@ -353,8 +397,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        750,
-        720
+        250,
+        960
       ],
       "parameters": {
         "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
@@ -372,8 +416,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        1000,
-        720
+        500,
+        960
       ],
       "parameters": {
         "operation": "executeQuery",
@@ -389,7 +433,7 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        0,
+        750,
         960
       ],
       "parameters": {
@@ -436,7 +480,7 @@
           "combinator": "and",
           "conditions": [
             {
-              "leftValue": "={{ [\"shadow\", \"draft\"].includes($json.mode) }}",
+              "leftValue": "={{ [\"shadow\", \"draft\", \"send\"].includes($json.mode) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -494,7 +538,7 @@
           "combinator": "and",
           "conditions": [
             {
-              "leftValue": "={{ [\"shadow\", \"draft\"].includes($json.mode) }}",
+              "leftValue": "={{ [\"shadow\", \"draft\", \"send\"].includes($json.mode) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -527,6 +571,39 @@
         [
           {
             "node": "Gmail Read Agent Control",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Gmail": {
+      "main": [
+        [
+          {
+            "node": "Split Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Messages": {
+      "main": [
+        [
+          {
+            "node": "Skip Recorded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip Recorded": {
+      "main": [
+        [
+          {
+            "node": "Get Gmail Message",
             "type": "main",
             "index": 0
           }
@@ -760,7 +837,7 @@
       "main": [
         [
           {
-            "node": "Get Gmail Message",
+            "node": "Search Gmail",
             "type": "main",
             "index": 0
           }
@@ -810,7 +887,7 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "saveDataErrorExecution": "none",
+    "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "none",
     "saveManualExecutions": false
   }

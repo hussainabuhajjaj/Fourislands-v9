@@ -15,7 +15,7 @@ BEGIN
     ASSERT control.mode = 'shadow' AND control.reviewer_email = 'reviewer@example.test' AND control.changed_by = 'admin:1';
     ASSERT (SELECT count(*) FROM audit_log WHERE action = 'agent_control_changed') = audits + 1;
 
-    ASSERT aviation.set_agent_control('send', NULL, 'admin:1') IS NULL, 'unknown mode rejected';
+    ASSERT aviation.set_agent_control('live', NULL, 'admin:1') IS NULL, 'unknown mode rejected';
     ASSERT aviation.set_agent_control('draft', 'not-an-email', 'admin:1') IS NULL, 'bad reviewer email rejected';
     ASSERT aviation.set_agent_control('draft', NULL, 'n8n') IS NULL, 'only panel admins change controls';
     ASSERT aviation.set_agent_control('paused', '', 'admin:2') = 'paused';

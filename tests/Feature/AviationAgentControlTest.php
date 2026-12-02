@@ -55,16 +55,46 @@ class AviationAgentControlTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_panel_changes_agent_mode_as_the_signed_in_admin(): void
+    public function test_panel_changes_agent_mode_and_send_policy_together(): void
     {
         $db = \Mockery::mock(ConnectionInterface::class);
         DB::partialMock()->shouldReceive('connection')->with('aviation')->once()->andReturn($db);
-        $db->shouldReceive('selectOne')->with('SELECT aviation.set_agent_control(?, ?, ?) AS mode', ['shadow', 'reviewer@example.test', 'admin:7'])
-            ->once()->andReturn((object) ['mode' => 'shadow']);
+        $db->shouldReceive('transaction')->once()->andReturnUsing(fn ($callback) => $callback());
+        $db->shouldReceive('selectOne')->with('SELECT aviation.set_agent_control(?, ?, ?) AS mode', ['send', 'reviewer@example.test', 'admin:7'])
+            ->once()->andReturn((object) ['mode' => 'send']);
+        $db->shouldReceive('selectOne')->with(
+            'SELECT aviation.set_agent_send_policy(CAST(? AS text[]), CAST(? AS text[]), ?) AS ok',
+            ['{intake_acknowledgement,supplier_rfq}', '{@example.com,me@fourislands.net}', 'admin:7']
+        )->once()->andReturn((object) ['ok' => true]);
 
         $this->actingAs($this->admin(), 'admin')->withoutMiddleware(PermissionMiddleware::class)
-            ->patch('/panel/aviation-deals/agent-control', ['mode' => 'shadow', 'reviewer_email' => 'reviewer@example.test'])
-            ->assertRedirect('/panel/aviation-deals')->assertSessionHas('agents_saved', 'Agents are now shadow.');
+            ->patch('/panel/aviation-deals/agent-control', [
+                'mode' => 'send', 'reviewer_email' => 'reviewer@example.test',
+                'auto_send_types' => ['intake_acknowledgement', 'supplier_rfq'],
+                'recipient_allowlist' => "@Example.com\nme@fourislands.net",
+            ])->assertRedirect('/panel/aviation-deals')->assertSessionHas('agents_saved', 'Agents are now send.');
+    }
+
+    public function test_panel_rejects_quotes_as_auto_send_and_bad_allowlist_entries(): void
+    {
+        DB::partialMock()->shouldReceive('connection')->with('aviation')->never();
+        $panel = $this->actingAs($this->admin(), 'admin')->withoutMiddleware(PermissionMiddleware::class)->from('/panel/aviation-deals');
+
+        $panel->patch('/panel/aviation-deals/agent-control', ['mode' => 'send', 'auto_send_types' => ['customer_quote']])
+            ->assertSessionHasErrorsIn('agents', 'auto_send_types.0');
+        $panel->patch('/panel/aviation-deals/agent-control', ['mode' => 'send', 'recipient_allowlist' => 'everyone'])
+            ->assertSessionHasErrorsIn('agents', 'recipient_allowlist');
+    }
+
+    public function test_agent_api_runs_in_send_mode(): void
+    {
+        $db = \Mockery::mock(ConnectionInterface::class);
+        DB::partialMock()->shouldReceive('connection')->with('aviation')->once()->andReturn($db);
+        $db->shouldReceive('selectOne')->with('SELECT mode FROM aviation.agent_control()')->once()->andReturn((object) ['mode' => 'send']);
+
+        $response = (new \App\Http\Middleware\RequireAviationAgentDraftMode)
+            ->handle(\Illuminate\Http\Request::create('/api/aviation/supplier-quotes', 'POST'), fn () => response('passed'));
+        $this->assertSame('passed', $response->getContent());
     }
 
     public function test_panel_rejects_unknown_agent_mode_without_touching_the_database(): void
@@ -73,7 +103,7 @@ class AviationAgentControlTest extends TestCase
 
         $this->actingAs($this->admin(), 'admin')->withoutMiddleware(PermissionMiddleware::class)
             ->from('/panel/aviation-deals')
-            ->patch('/panel/aviation-deals/agent-control', ['mode' => 'send'])
+            ->patch('/panel/aviation-deals/agent-control', ['mode' => 'live'])
             ->assertRedirect('/panel/aviation-deals')->assertSessionHasErrorsIn('agents', 'mode');
     }
 

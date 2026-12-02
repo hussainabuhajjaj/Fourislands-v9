@@ -1,0 +1,263 @@
+{
+  "name": "Aviation Send Approved Messages",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Every Minute",
+      "id": "every-minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Claim Approved Sends",
+      "id": "claim-approved-sends",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM aviation.claim_approved_sends(10)",
+        "options": {}
+      }
+    },
+    {
+      "name": "Get Draft",
+      "id": "get-draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "url": "={{ 'https://gmail.googleapis.com/gmail/v1/users/me/drafts/' + encodeURIComponent($json.gmail_draft_id) + '?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Bcc' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Read Recipients",
+      "id": "read-recipients",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// n8n Code node, run once for each item. Embedded by build_workflow.py.\n// Reads To/Cc/Bcc from a Gmail draft fetched with format=metadata; a missing draft means it was already sent or deleted.\nconst claim = $('Claim Approved Sends').item.json;\nconst headers = $json.message?.payload?.headers;\nif (!Array.isArray(headers)) {\n  return {json: {id: claim.id, draft: claim.gmail_draft_id, addresses: [], failure: 'draft not found or already sent'}};\n}\nconst raw = headers.filter(header => /^(to|cc|bcc)$/i.test(header.name)).map(header => header.value).join(',');\nconst addresses = [...raw.matchAll(/<([^<>\\s]+)>|([^\\s<>,;\"]+@[^\\s<>,;\"]+)/g)].map(match => (match[1] || match[2]).toLowerCase());\nconst valid = addresses.length > 0 && addresses.every(address => /^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$/.test(address));\nreturn {json: {id: claim.id, draft: claim.gmail_draft_id, addresses: valid ? addresses : [], failure: valid ? null : 'draft has no valid recipient'}};\n"
+      }
+    },
+    {
+      "name": "Check Recipients",
+      "id": "check-recipients",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.send_recipients_allowed($1::text[]) AS allowed",
+        "options": {
+          "queryReplacement": "={{ ['{' + $json.addresses.join(',') + '}'] }}"
+        }
+      }
+    },
+    {
+      "name": "Allowed",
+      "id": "allowed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $('Read Recipients').item.json.failure === null && $json.allowed === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Send Draft",
+      "id": "send-draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts/send",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $('Read Recipients').item.json.draft }) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Record Sent",
+      "id": "record-sent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.record_approval_send($1::bigint, $2, $3) AS id",
+        "options": {
+          "queryReplacement": "={{ [$('Read Recipients').item.json.id, $json.id || null, $json.id ? null : 'gmail send failed: ' + String($json.error?.message ?? $json.error ?? 'unknown').slice(0, 200)] }}"
+        }
+      }
+    },
+    {
+      "name": "Record Blocked",
+      "id": "record-blocked",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.record_approval_send($1::bigint, NULL, $2) AS id",
+        "options": {
+          "queryReplacement": "={{ [$('Read Recipients').item.json.id, $('Read Recipients').item.json.failure ?? 'recipient not allowlisted'] }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every Minute": {
+      "main": [
+        [
+          {
+            "node": "Claim Approved Sends",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Approved Sends": {
+      "main": [
+        [
+          {
+            "node": "Get Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Draft": {
+      "main": [
+        [
+          {
+            "node": "Read Recipients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Recipients": {
+      "main": [
+        [
+          {
+            "node": "Check Recipients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Recipients": {
+      "main": [
+        [
+          {
+            "node": "Allowed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Allowed": {
+      "main": [
+        [
+          {
+            "node": "Send Draft",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record Blocked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Draft": {
+      "main": [
+        [
+          {
+            "node": "Record Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}

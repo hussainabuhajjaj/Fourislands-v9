@@ -40,10 +40,12 @@ class QuoteRequestController extends Controller
         try {
             $adminEmail = getSetting('email') ?: 'info@fourislands.com';
             Mail::send('emails.quote-request-admin', ['quote' => $quoteRequest], function ($m) use ($adminEmail, $quoteRequest) {
-                $m->from($quoteRequest->email, $quoteRequest->contact_person);
+                // Sending as the visitor fails SPF/DMARC; reply goes to them instead.
+                $m->replyTo($quoteRequest->email, $quoteRequest->contact_person);
                 $m->to($adminEmail)->subject('New Quote Request: ' . $quoteRequest->contact_person);
             });
         } catch (\Exception $e) {
+            report($e);
         }
 
         return $this->response_api(true, __('front.msgSent'), StatusCodes::OK);

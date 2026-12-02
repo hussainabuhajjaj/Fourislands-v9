@@ -29,7 +29,7 @@ final class AviationDealDocumentController
             return $this->problem('Create the approved Invoice Ninja quote before preparing its Gmail draft.');
         }
         $mode = $db->selectOne('SELECT mode FROM aviation.agent_control()')?->mode;
-        if ($mode !== 'draft') {
+        if (! in_array($mode, ['draft', 'send'], true)) {
             return $this->problem('Agents are '.($mode ?? 'paused').'. Switch them to draft mode on Aviation Deals to prepare Gmail drafts.');
         }
 
