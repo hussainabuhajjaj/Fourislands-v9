@@ -60,22 +60,22 @@
         <h3 class="h5 mt-4">Document versions</h3>
         @if ($documents)
             <div class="table-responsive">
-                <table class="table table-sm">
+                <table class="table table-sm fi-rows">
                     <thead><tr><th scope="col">Document</th><th scope="col">Reference</th><th scope="col">Certificate part</th><th scope="col">Expiry</th><th scope="col">Review</th></tr></thead>
                     <tbody>
                     @foreach ($documents as $document)
                         <tr>
-                            <td>{{ $document->type }} · {{ $document->version === null ? 'Legacy' : 'v'.$document->version }}</td>
-                            <td>
+                            <td data-label="Document">{{ $document->type }} · {{ $document->version === null ? 'Legacy' : 'v'.$document->version }}</td>
+                            <td data-label="Reference">
                                 @if (str_starts_with($document->file_link, 'https://'))
                                     <a href="{{ $document->file_link }}" target="_blank" rel="noopener noreferrer">{{ $document->document_reference ?? 'Open document' }}</a>
                                 @else
                                     {{ $document->document_reference ?? 'Document '.$document->id }}
                                 @endif
                             </td>
-                            <td>{{ $document->certificate_part ?? '—' }}</td>
-                            <td>{{ $document->expires_on ?? '—' }}</td>
-                            <td>
+                            <td data-label="Certificate part">{{ $document->certificate_part ?? '—' }}</td>
+                            <td data-label="Expiry">{{ $document->expires_on ?? '—' }}</td>
+                            <td data-label="Review">
                                 {{ ucfirst($document->review_status) }}
                                 @if ($document->reviewed_by)
                                     <small class="d-block">{{ $document->reviewed_by }} · {{ $document->reviewed_at }}</small>

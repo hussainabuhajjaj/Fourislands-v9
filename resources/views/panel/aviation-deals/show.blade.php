@@ -1,19 +1,48 @@
 @extends('panel.layout.master', ['title' => 'Aviation Deal '.$deal->id])
 
+@include('panel.aviation-deals._ui')
+@php
+    $phases = \App\Http\Controllers\Panel\AviationDealController::PHASES;
+    $stage = \App\Http\Controllers\Panel\AviationDealController::STAGES[$deal->status] ?? null;
+    $phase = $stage[2] ?? -1;
+@endphp
+
 @section('content')
-<a href="{{ route('panel.aviation-deals.index') }}" class="d-inline-block mb-3">Back to Aviation Deals</a>
+<a href="{{ route('panel.aviation-deals.index') }}" class="d-inline-flex align-items-center mb-3 fi-card-link"><i class="fa fa-arrow-left mr-2" aria-hidden="true"></i>All deals</a>
 @if (session('marketplace_saved'))
     <div class="alert alert-success" role="status">{{ session('marketplace_saved') }}</div>
 @endif
 <section class="card">
     <div class="card-body">
-        <h1 class="h4">{{ $deal->part_number }} <span class="text-muted">· Deal #{{ $deal->id }}</span></h1>
-        <dl class="row mb-0">
-            @foreach (['Buyer' => $deal->buyer_company, 'Buyer email' => $deal->buyer_email, 'Quantity' => $deal->quantity, 'Condition' => $deal->condition, 'Certificates' => $deal->certificates, 'Source' => $deal->source, 'Reference' => $deal->reference, 'Status' => ucfirst(str_replace('_', ' ', $deal->status))] as $label => $value)
-                <dt class="col-sm-4 col-md-3">{{ $label }}</dt>
-                <dd class="col-sm-8 col-md-9">{{ $value ?: '—' }}</dd>
+        <div class="fi-head">
+            <div>
+                <h2 class="h4 mb-0"><bdi>{{ $deal->part_number }}</bdi> <span class="text-muted">· Deal #{{ $deal->id }}</span></h2>
+                <p class="mb-0"><bdi>{{ $deal->buyer_company }}</bdi> · <span class="fi-num">{{ $deal->quantity }} × {{ $deal->condition }}</span></p>
+            </div>
+            <span class="fi-stage {{ $deal->status === 'needs_review' ? 'fi-stage--you' : '' }}">{{ $stage[0] ?? ucfirst(str_replace('_', ' ', $deal->status)) }}</span>
+        </div>
+        @if ($stage)
+            <ol class="fi-track" aria-label="Deal progress">
+                @foreach ($phases as $i => $name)
+                    <li class="{{ $i < $phase ? 'is-done' : ($i === $phase ? 'is-now' : '') }}" @if ($i === $phase) aria-current="step" @endif>{{ $name }}</li>
+                @endforeach
+            </ol>
+            <p class="fi-track-now">Step {{ $phase + 1 }} of {{ count($phases) }} · {{ $phases[$phase] }}</p>
+            <div class="fi-next" role="status">
+                <i class="fa fa-arrow-right" aria-hidden="true"></i>
+                <div><strong>Next step</strong>{{ $stage[1] }}</div>
+            </div>
+        @endif
+        <dl class="fi-facts">
+            @foreach (['Buyer email' => $deal->buyer_email, 'Certificates' => $deal->certificates, 'Source' => $deal->source, 'Reference' => $deal->reference] as $label => $value)
+                <div><dt>{{ $label }}</dt><dd><bdi>{{ $value ?: '—' }}</bdi></dd></div>
             @endforeach
         </dl>
+        <nav class="fi-jump" aria-label="Sections on this page">
+            @foreach (['deal-suppliers' => 'Suppliers', 'deal-offers' => 'Offers', 'deal-quotes' => 'Quotes', 'deal-order' => 'Order', 'deal-timeline' => 'Timeline'] as $anchor => $label)
+                <a href="#{{ $anchor }}">{{ $label }}</a>
+            @endforeach
+        </nav>
         @if ($deal->source === 'stockmarket.aero' && in_array($deal->status, ['new', 'needs_review'], true))
             <details class="mt-3" @if($errors->buyer->any()) open @endif>
                 <summary>Edit buyer details</summary>
@@ -40,7 +69,7 @@
     </div>
 </section>
 
-<section class="card mt-4">
+<section class="card mt-4" id="deal-suppliers">
     <div class="card-body">
         <h2 class="h4">Supplier shortlist</h2>
         <p class="text-muted">Use the quantity listed for a single condition. Approval requires an exact part and condition match and enough units for the full request.</p>
@@ -97,16 +126,16 @@
             </form>
         @endif
         <div class="table-responsive">
-            <table class="table">
+            <table class="table fi-rows">
                 <thead><tr><th scope="col">Supplier</th><th scope="col">Part</th><th scope="col">Condition</th><th scope="col">Stock</th><th scope="col">RFQ</th></tr></thead>
                 <tbody>
                     @forelse ($suppliers as $supplier)
                         <tr>
-                            <td>{{ $supplier->company }}<small class="d-block text-muted">{{ $supplier->email }}</small></td>
-                            <td>{{ $supplier->part_number }}@unless($supplier->part_matches)<small class="d-block text-danger">Different part</small>@endunless</td>
-                            <td>{{ $supplier->condition }}@unless($supplier->condition_matches)<small class="d-block text-danger">Condition mismatch</small>@endunless</td>
-                            <td>{{ $supplier->quantity }}@unless($supplier->quantity_covers)<small class="d-block text-danger">Insufficient stock</small>@endunless</td>
-                            <td>
+                            <td data-label="Supplier">{{ $supplier->company }}<small class="d-block text-muted">{{ $supplier->email }}</small></td>
+                            <td data-label="Part">{{ $supplier->part_number }}@unless($supplier->part_matches)<small class="d-block text-danger">Different part</small>@endunless</td>
+                            <td data-label="Condition">{{ $supplier->condition }}@unless($supplier->condition_matches)<small class="d-block text-danger">Condition mismatch</small>@endunless</td>
+                            <td data-label="Stock">{{ $supplier->quantity }}@unless($supplier->quantity_covers)<small class="d-block text-danger">Insufficient stock</small>@endunless</td>
+                            <td data-label="RFQ">
                                 @if ($supplier->rfq_id)
                                     <span class="d-block mb-2">RFQ #{{ $supplier->rfq_id }}</span>
                                     @if ($supplier->external_id)
@@ -201,7 +230,7 @@
         </div>
     </div>
 </section>
-<section class="card mt-4">
+<section class="card mt-4" id="deal-offers">
     <div class="card-body">
         <h2 class="h4">Supplier offers</h2>
         @if ($errors->pricing->any())
@@ -213,19 +242,19 @@
         @endif
         @php($canPrice = in_array($deal->status, ['quotes_received', 'quoted'], true))
         <div class="table-responsive">
-            <table class="table">
+            <table class="table fi-rows">
                 <thead><tr><th scope="col">Supplier</th><th scope="col">Unit price</th><th scope="col">Condition</th><th scope="col">Lead time</th><th scope="col">Certificates</th><th scope="col">Minimum order</th><th scope="col">Valid until</th><th scope="col">Review</th></tr></thead>
                 <tbody>
                     @forelse ($offers as $offer)
                         <tr>
-                            <td>{{ $offer->supplier }} <small class="d-block text-muted">RFQ #{{ $offer->rfq_id }}</small></td>
-                            <td>{{ $offer->price !== null ? $offer->currency.' '.$offer->price : '—' }}</td>
-                            <td>{{ $offer->condition ?: '—' }}</td>
-                            <td>{{ $offer->lead_time_days !== null ? $offer->lead_time_days.' days' : '—' }}</td>
-                            <td>{{ $offer->certificates ?: '—' }}</td>
-                            <td>{{ $offer->moq ?? '—' }}</td>
-                            <td>{{ $offer->valid_until ?: '—' }}</td>
-                            <td>
+                            <td data-label="Supplier">{{ $offer->supplier }} <small class="d-block text-muted">RFQ #{{ $offer->rfq_id }}</small></td>
+                            <td data-label="Unit price">{{ $offer->price !== null ? $offer->currency.' '.$offer->price : '—' }}</td>
+                            <td data-label="Condition">{{ $offer->condition ?: '—' }}</td>
+                            <td data-label="Lead time">{{ $offer->lead_time_days !== null ? $offer->lead_time_days.' days' : '—' }}</td>
+                            <td data-label="Certificates">{{ $offer->certificates ?: '—' }}</td>
+                            <td data-label="Minimum order">{{ $offer->moq ?? '—' }}</td>
+                            <td data-label="Valid until">{{ $offer->valid_until ?: '—' }}</td>
+                            <td data-label="Review">
                                 {{ $offer->review_reasons ?: 'No parser flags' }}
                                 @if ($canPrice && ! $offer->review_reasons && $offer->currency)
                                     @php($editingOffer = old('offer_id') == $offer->id && $errors->pricing->any())
@@ -262,21 +291,21 @@
         </div>
     </div>
 </section>
-<section class="card mt-4">
+<section class="card mt-4" id="deal-quotes">
     <div class="card-body">
         <h2 class="h4">Buyer quote versions</h2>
         <div class="table-responsive">
-            <table class="table">
+            <table class="table fi-rows">
                 <thead><tr><th scope="col">Version</th><th scope="col">Cost</th><th scope="col">Margin</th><th scope="col">Buyer total</th><th scope="col">Status</th><th scope="col">Review</th></tr></thead>
                 <tbody>
                     @forelse ($quotes as $quote)
                         <tr>
-                            <td>V{{ $quote->version }}</td>
-                            <td>{{ $quote->currency }} {{ $quote->cost }}</td>
-                            <td>{{ $quote->currency }} {{ $quote->margin }}</td>
-                            <td>{{ $quote->currency }} {{ $quote->price }}</td>
-                            <td>{{ ucfirst(str_replace('_', ' ', $quote->status)) }}</td>
-                            <td>
+                            <td data-label="Version">V{{ $quote->version }}</td>
+                            <td data-label="Cost">{{ $quote->currency }} {{ $quote->cost }}</td>
+                            <td data-label="Margin">{{ $quote->currency }} {{ $quote->margin }}</td>
+                            <td data-label="Buyer total">{{ $quote->currency }} {{ $quote->price }}</td>
+                            <td data-label="Status">{{ ucfirst(str_replace('_', ' ', $quote->status)) }}</td>
+                            <td data-label="Review">
                                 @if ($quote->invoice_ninja_quote_id)
                                     <a href="{{ rtrim(config('aviation.invoice_ninja_origin'), '/') }}/quotes/{{ rawurlencode($quote->invoice_ninja_quote_id) }}/edit">Open Invoice Ninja quote</a>
                                     @if ($quote->gmail_draft_id)
@@ -343,17 +372,17 @@
             <h3 class="h5 mt-3">Negotiation</h3>
             <p class="text-muted small">Counter-offers stay between cost + 15% and cost + 30%. Every new price still needs your approval above.</p>
             <div class="table-responsive">
-                <table class="table table-sm">
+                <table class="table table-sm fi-rows">
                     <thead><tr><th scope="col">On</th><th scope="col">Buyer offer</th><th scope="col">Floor</th><th scope="col">Proposal</th><th scope="col">New version</th><th scope="col">By</th></tr></thead>
                     <tbody>
                         @foreach ($negotiations as $round)
                             <tr>
-                                <td>V{{ $round->base_version }}</td>
-                                <td>{{ $round->buyer_offer }}</td>
-                                <td>{{ $round->floor_price }}</td>
-                                <td>{{ $round->decision === 'refer' ? 'Your decision' : ucfirst($round->decision).' at '.$round->proposed_price }}</td>
-                                <td>{{ $round->quote_version ? 'V'.$round->quote_version : '—' }}</td>
-                                <td>{{ $round->actor }}</td>
+                                <td data-label="On">V{{ $round->base_version }}</td>
+                                <td data-label="Buyer offer">{{ $round->buyer_offer }}</td>
+                                <td data-label="Floor">{{ $round->floor_price }}</td>
+                                <td data-label="Proposal">{{ $round->decision === 'refer' ? 'Your decision' : ucfirst($round->decision).' at '.$round->proposed_price }}</td>
+                                <td data-label="New version">{{ $round->quote_version ? 'V'.$round->quote_version : '—' }}</td>
+                                <td data-label="By">{{ $round->actor }}</td>
                             </tr>
                         @endforeach
                     </tbody>
@@ -362,7 +391,7 @@
         @endif
     </div>
 </section>
-<section class="card mt-4">
+<section class="card mt-4" id="deal-order">
     <div class="card-body">
         <h2 class="h4">Orders and invoice</h2>
         @if ($order)

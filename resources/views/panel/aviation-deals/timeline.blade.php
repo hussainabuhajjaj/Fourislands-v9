@@ -13,15 +13,15 @@
         </form>
         @if ($timeline)
             <div class="table-responsive">
-                <table class="table table-sm">
+                <table class="table table-sm fi-rows">
                     <thead><tr><th scope="col">Recorded time</th><th scope="col">Activity</th><th scope="col">Reference</th><th scope="col">Status</th></tr></thead>
                     <tbody>
                     @foreach (array_slice($timeline, 0, 50) as $event)
                         <tr>
-                            <td>{{ $event->occurred_at ?? '—' }}</td>
-                            <td>{{ $event->label }}</td>
-                            <td>{{ $event->reference }}</td>
-                            <td>
+                            <td data-label="Recorded time">{{ $event->occurred_at ?? '—' }}</td>
+                            <td data-label="Activity">{{ $event->label }}</td>
+                            <td data-label="Reference">{{ $event->reference }}</td>
+                            <td data-label="Status">
                                 @if (in_array($event->state, ['needs review', 'exception', 'rejected', 'pending', 'unreviewed'], true))
                                     <strong class="text-warning">{{ ucfirst($event->state) }}</strong>
                                 @else

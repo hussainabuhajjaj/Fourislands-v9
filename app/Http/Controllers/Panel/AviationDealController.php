@@ -22,6 +22,22 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 final class AviationDealController extends Controller
 {
+    /** Phases shown in the deal progress tracker; each status maps to one by index. */
+    public const PHASES = ['Request', 'Sourcing', 'Quote', 'Order', 'Shipping', 'Delivered'];
+
+    /** status => [label, what happens next, phase index] */
+    public const STAGES = [
+        'new' => ['New request', 'Classify the request and check part, quantity and condition', 0],
+        'needs_review' => ['Needs your review', 'You: review the request details', 0],
+        'sourcing' => ['Sourcing', 'Shortlist suppliers and draft RFQs', 1],
+        'rfq_sent' => ['RFQ sent', 'Wait for supplier offers and follow up', 1],
+        'quotes_received' => ['Offers received', 'Price the best offer and prepare the buyer quote', 2],
+        'quoted' => ['Quoted', 'Wait for the buyer PO and answer questions', 2],
+        'po_received' => ['PO received', 'Invoice the buyer, order from the supplier, prepare shipping', 3],
+        'shipping' => ['Shipping', 'Track the shipment and update the buyer', 4],
+        'delivered' => ['Delivered', 'Record delivery, supplier bill and buyer payment references', 5],
+    ];
+
     public function index(): View
     {
         $db = DB::connection('aviation');

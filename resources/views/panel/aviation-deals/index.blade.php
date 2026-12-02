@@ -1,126 +1,157 @@
 @extends('panel.layout.master', ['title' => 'Aviation Deals'])
+@include('panel.aviation-deals._ui')
+
+@php
+    $stages = \App\Http\Controllers\Panel\AviationDealController::STAGES;
+    $mode = $control->mode ?? 'paused';
+    $modes = [
+        'paused' => ['Paused', 'Kill switch. Every agent stops.'],
+        'shadow' => ['Shadow', 'Reads and records new requests for review. No labels, drafts or emails.'],
+        'draft' => ['Draft', 'Prepares unsent drafts only.'],
+        'send' => ['Send', 'Sends approved messages and the routine types ticked below.'],
+    ];
+@endphp
 
 @section('content')
-<section class="card mb-4" aria-labelledby="agent-control-title">
-    <div class="card-body">
-        <h2 class="h4" id="agent-control-title">Agent control</h2>
-        <p class="mb-2">
-            Agents are <strong>{{ $control->mode ?? 'paused' }}</strong>.
-            @if ($control?->changed_by)
-                <span class="text-muted">Changed by {{ $control->changed_by }} at {{ $control->changed_at }}.</span>
-            @endif
-        </p>
-        <p class="text-muted small">Paused stops every agent. Shadow reads and records intake for review without labels, drafts or emails. Draft prepares unsent drafts only. Send also sends approved messages and the routine types ticked below; quotes and prices always wait for your approval on the Agent Board.</p>
-        @if (session('agents_saved'))
-            <div class="alert alert-success" role="status">{{ session('agents_saved') }}</div>
-        @endif
-        @if ($errors->agents->any())
-            <div class="alert alert-danger" role="alert">{{ $errors->agents->first() }}</div>
-        @endif
-        <form method="POST" action="{{ route('panel.aviation-deals.agent-control.update') }}" class="form-row align-items-end">
-            @csrf
-            @method('PATCH')
-            <div class="form-group col-md-3">
-                <label for="agent-mode">Mode</label>
-                <select class="form-control" id="agent-mode" name="mode" required>
-                    @foreach (['paused' => 'Paused (kill switch)', 'shadow' => 'Shadow (read and record only)', 'draft' => 'Draft (unsent drafts only)', 'send' => 'Send (approved and routine messages)'] as $value => $label)
-                        <option value="{{ $value }}" @selected(old('mode', $control->mode ?? 'paused') === $value)>{{ $label }}</option>
-                    @endforeach
-                </select>
-            </div>
-            <div class="form-group col-md-5">
-                <label for="agent-reviewer">Reviewer email for agent notifications</label>
-                <input class="form-control" id="agent-reviewer" name="reviewer_email" type="email" maxlength="254" value="{{ old('reviewer_email', $control->reviewer_email ?? '') }}">
-            </div>
-            <fieldset class="form-group col-md-4">
-                <legend class="col-form-label pt-0">Send automatically (routine only)</legend>
-                @foreach (['intake_acknowledgement' => 'Buyer acknowledgements', 'supplier_rfq' => 'Supplier RFQs'] as $type => $label)
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" id="auto-{{ $type }}" name="auto_send_types[]" value="{{ $type }}"
-                            @checked(in_array($type, old('auto_send_types', isset($control->auto_send_types) ? explode(',', trim($control->auto_send_types, '{}')) : []), true))>
-                        <label class="form-check-label" for="auto-{{ $type }}">{{ $label }}</label>
-                    </div>
-                @endforeach
-            </fieldset>
-            <div class="form-group col-md-6">
-                <label for="agent-allowlist">Only send to (one address or @domain per line; empty sends to anyone)</label>
-                <textarea class="form-control" id="agent-allowlist" name="recipient_allowlist" rows="2" maxlength="2000">{{ old('recipient_allowlist', isset($control->recipient_allowlist) ? str_replace(',', "\n", trim($control->recipient_allowlist, '{}')) : '') }}</textarea>
-            </div>
-            <div class="form-group col-md-2">
-                <button type="submit" class="btn btn-primary">Save</button>
-            </div>
-        </form>
+@if ($errors->any())
+    <div class="alert alert-danger" role="alert">
+        <ul class="mb-0">
+            @foreach ($errors->all() as $error)
+                <li>{{ $error }}</li>
+            @endforeach
+        </ul>
     </div>
-</section>
+@endif
+
 <div class="row">
-    <div class="col-lg-5">
-        <section class="card mb-4">
-            <div class="card-body">
-                <h1 class="h4">New Marketplace Deal</h1>
-                <p class="text-muted">Enter one part from a StockMarket.aero request after verifying the buyer’s email.</p>
-                @if ($errors->any())
-                    <div class="alert alert-danger" role="alert">
-                        <ul class="mb-0">
-                            @foreach ($errors->all() as $error)
-                                <li>{{ $error }}</li>
-                            @endforeach
-                        </ul>
-                    </div>
-                @endif
+    <div class="col-xl-7">
+        <section class="kt-portlet" aria-labelledby="deals-title">
+            <div class="kt-portlet__head">
+                <div class="kt-portlet__head-label"><h2 class="kt-portlet__head-title" id="deals-title">Deals ({{ count($deals) }})</h2></div>
+                <a class="fi-card-link" href="{{ route('panel.aviation-deals.board') }}">Agent board</a>
+            </div>
+            @if ($deals)
+                <table class="table fi-rows">
+                    <thead><tr><th scope="col">Part</th><th scope="col">Buyer</th><th scope="col">Stage</th></tr></thead>
+                    <tbody>
+                        @foreach ($deals as $deal)
+                            <tr>
+                                <td data-label="Part">
+                                    <a href="{{ route('panel.aviation-deals.show', $deal->id) }}"><strong><bdi>{{ $deal->part_number }}</bdi></strong></a>
+                                    <span class="d-block fi-muted fi-num">#{{ $deal->id }} · {{ $deal->quantity }} × {{ $deal->condition }}</span>
+                                </td>
+                                <td data-label="Buyer"><bdi>{{ $deal->buyer_company }}</bdi></td>
+                                <td data-label="Stage">
+                                    <span class="fi-stage {{ $deal->status === 'needs_review' ? 'fi-stage--you' : '' }}">{{ $stages[$deal->status][0] ?? ucfirst(str_replace('_', ' ', $deal->status)) }}</span>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            @else
+                <p class="fi-empty-state m-4">No aviation deals yet. Add one from a verified marketplace request.</p>
+            @endif
+        </section>
+    </div>
+
+    <div class="col-xl-5">
+        <section class="kt-portlet" aria-labelledby="new-deal-title">
+            <div class="kt-portlet__head">
+                <div class="kt-portlet__head-label"><h2 class="kt-portlet__head-title" id="new-deal-title">New marketplace deal</h2></div>
+            </div>
+            <div class="kt-portlet__body">
+                <p class="fi-muted">Enter one part from a StockMarket.aero request after verifying the buyer’s email.</p>
                 <form method="POST" action="{{ route('panel.aviation-deals.store') }}">
                     @csrf
                     @foreach (['reference' => ['Listing reference', 160], 'company' => ['Buyer company', 160], 'email' => ['Verified buyer email', 254], 'part' => ['Part number', 100]] as $name => [$label, $limit])
                         <div class="form-group">
                             <label for="marketplace-{{ $name }}">{{ $label }}</label>
-                            <input class="form-control" id="marketplace-{{ $name }}" name="{{ $name }}" type="{{ $name === 'email' ? 'email' : 'text' }}" maxlength="{{ $limit }}" value="{{ old($name) }}" required>
+                            <input class="form-control @error($name) is-invalid @enderror" id="marketplace-{{ $name }}" name="{{ $name }}" type="{{ $name === 'email' ? 'email' : 'text' }}" maxlength="{{ $limit }}" value="{{ old($name) }}" @if ($name === 'email') dir="ltr" autocomplete="off" @endif required>
                         </div>
                     @endforeach
                     <div class="form-row">
-                        <div class="form-group col">
+                        <div class="form-group col-6">
                             <label for="marketplace-quantity">Quantity</label>
-                            <input class="form-control" id="marketplace-quantity" type="number" name="quantity" min="1" max="2147483647" value="{{ old('quantity') }}" required>
+                            <input class="form-control @error('quantity') is-invalid @enderror" id="marketplace-quantity" type="number" inputmode="numeric" name="quantity" min="1" max="2147483647" value="{{ old('quantity') }}" required>
                         </div>
-                        <div class="form-group col">
+                        <div class="form-group col-6">
                             <label for="marketplace-condition">Condition</label>
-                            <select class="form-control" id="marketplace-condition" name="condition" required>
+                            <select class="form-control @error('condition') is-invalid @enderror" id="marketplace-condition" name="condition" required>
                                 <option value="">Select</option>
-                                @foreach (['NE', 'NS', 'OH', 'SV', 'AR'] as $condition)
-                                    <option value="{{ $condition }}" @selected(old('condition') === $condition)>{{ $condition }}</option>
+                                @foreach (['NE' => 'NE · New', 'NS' => 'NS · New surplus', 'OH' => 'OH · Overhauled', 'SV' => 'SV · Serviceable', 'AR' => 'AR · As removed'] as $condition => $label)
+                                    <option value="{{ $condition }}" @selected(old('condition') === $condition)>{{ $label }}</option>
                                 @endforeach
                             </select>
                         </div>
                     </div>
                     <div class="form-group">
-                        <label for="marketplace-certificates">Certificates <span class="text-muted">(comma separated)</span></label>
-                        <input class="form-control" id="marketplace-certificates" name="certificates" maxlength="300" value="{{ old('certificates') }}">
+                        <label for="marketplace-certificates">Certificates</label>
+                        <input class="form-control" id="marketplace-certificates" name="certificates" maxlength="300" value="{{ old('certificates') }}" aria-describedby="marketplace-certificates-help">
+                        <small class="form-text" id="marketplace-certificates-help">Separate with commas, for example 8130-3, EASA Form 1</small>
                     </div>
                     <button type="submit" class="btn btn-primary">Save for review</button>
                 </form>
             </div>
         </section>
     </div>
-    <div class="col-lg-7">
-        <section class="card">
-            <div class="card-body">
-                <h2 class="h4">Recent Deals</h2>
-                <div class="table-responsive">
-                    <table class="table">
-                        <thead><tr><th scope="col">Part</th><th scope="col">Buyer</th><th scope="col">Status</th></tr></thead>
-                        <tbody>
-                            @forelse ($deals as $deal)
-                                <tr>
-                                    <td><a href="{{ route('panel.aviation-deals.show', $deal->id) }}">{{ $deal->part_number }}</a></td>
-                                    <td>{{ $deal->buyer_company }}</td>
-                                    <td>{{ ucfirst(str_replace('_', ' ', $deal->status)) }}</td>
-                                </tr>
-                            @empty
-                                <tr><td colspan="3">No aviation deals yet.</td></tr>
-                            @endforelse
-                        </tbody>
-                    </table>
+</div>
+
+<section class="kt-portlet" aria-labelledby="agent-control-title">
+    <div class="kt-portlet__head">
+        <div class="kt-portlet__head-label"><h2 class="kt-portlet__head-title" id="agent-control-title">Agent control</h2></div>
+        <span class="fi-agent">
+            <span class="fi-dot fi-dot--{{ $mode }}" aria-hidden="true"></span>
+            <span>Agents are <strong>{{ $mode }}</strong></span>
+        </span>
+    </div>
+    <div class="kt-portlet__body">
+        @if ($control?->changed_by)
+            <p class="fi-muted">Changed by {{ $control->changed_by }} at <span class="fi-num">{{ $control->changed_at }}</span></p>
+        @endif
+        @if (session('agents_saved'))
+            <div class="alert alert-success" role="status">{{ session('agents_saved') }}</div>
+        @endif
+        @if ($errors->agents->any())
+            <div class="alert alert-danger" role="alert">{{ $errors->agents->first() }}</div>
+        @endif
+        <form method="POST" action="{{ route('panel.aviation-deals.agent-control.update') }}">
+            @csrf
+            @method('PATCH')
+            <fieldset class="fi-modes">
+                <legend>Mode</legend>
+                @foreach ($modes as $value => [$label, $help])
+                    <label class="fi-mode">
+                        <input type="radio" name="mode" value="{{ $value }}" @checked(old('mode', $mode) === $value) required>
+                        <strong>{{ $label }}</strong>
+                        <span>{{ $help }}</span>
+                    </label>
+                @endforeach
+            </fieldset>
+            <p class="fi-muted">Quotes and prices always wait for your approval on the Agent Board, whatever the mode.</p>
+
+            <div class="form-row">
+                <fieldset class="form-group col-md-6 fi-plain">
+                    <legend class="col-form-label pt-0">Send automatically in Send mode</legend>
+                    @foreach (['intake_acknowledgement' => 'Buyer acknowledgements', 'supplier_rfq' => 'Supplier RFQs'] as $type => $label)
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="auto-{{ $type }}" name="auto_send_types[]" value="{{ $type }}"
+                                @checked(in_array($type, old('auto_send_types', isset($control->auto_send_types) ? explode(',', trim($control->auto_send_types, '{}')) : []), true))>
+                            <label class="form-check-label" for="auto-{{ $type }}">{{ $label }}</label>
+                        </div>
+                    @endforeach
+                </fieldset>
+                <div class="form-group col-md-6">
+                    <label for="agent-reviewer">Reviewer email for agent notifications</label>
+                    <input class="form-control" id="agent-reviewer" name="reviewer_email" type="email" dir="ltr" maxlength="254" value="{{ old('reviewer_email', $control->reviewer_email ?? '') }}">
                 </div>
             </div>
-        </section>
+            <div class="form-group">
+                <label for="agent-allowlist">Only send to</label>
+                <textarea class="form-control" id="agent-allowlist" name="recipient_allowlist" rows="3" maxlength="2000" dir="ltr" aria-describedby="agent-allowlist-help">{{ old('recipient_allowlist', isset($control->recipient_allowlist) ? str_replace(',', "\n", trim($control->recipient_allowlist, '{}')) : '') }}</textarea>
+                <small class="form-text" id="agent-allowlist-help">One address or @domain per line. Leave empty to allow any recipient.</small>
+            </div>
+            <button type="submit" class="btn btn-primary">Save agent settings</button>
+        </form>
     </div>
-</div>
+</section>
 @endsection
