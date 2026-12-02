@@ -12,7 +12,7 @@
 
     <link href="{{ asset('panelAssets/css/style.bundle.rtl.css') }}" rel="stylesheet" type="text/css" />
     <link href="{{ asset('panelAssets/css/@fortawesome/fontawesome-free/css/all.min.css') }}" rel="stylesheet" type="text/css"/>
-    <link href="{{ asset('panelAssets/css/modern-theme.css') }}" rel="stylesheet" type="text/css" />
+    <link href="{{ asset('panelAssets/css/modern-theme.css') }}?v={{ filemtime(public_path('panelAssets/css/modern-theme.css')) }}" rel="stylesheet" type="text/css" />
 
     <link rel="shortcut icon" href="{{ asset('favicon.ico') }}" />
 </head>

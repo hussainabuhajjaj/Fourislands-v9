@@ -23,8 +23,8 @@
 	<link href="{{ asset('panelAssets/css/skins/aside/dark.min.css') }}" rel="stylesheet" type="text/css"/>
 	<link href="{{ asset('panelAssets/css/sweetalert2.css') }}" rel="stylesheet" type="text/css" />
     <link href="{{ asset('panelAssets/js/summernote/dist/summernote.css') }}" rel="stylesheet" type="text/css"/>
-    <link href="{{ asset('panelAssets/css/custom-style.css') }}" rel="stylesheet" type="text/css" />
-    <link href="{{ asset('panelAssets/css/modern-theme.css') }}" rel="stylesheet" type="text/css" />
+    <link href="{{ asset('panelAssets/css/custom-style.css') }}?v={{ filemtime(public_path('panelAssets/css/custom-style.css')) }}" rel="stylesheet" type="text/css" />
+    <link href="{{ asset('panelAssets/css/modern-theme.css') }}?v={{ filemtime(public_path('panelAssets/css/modern-theme.css')) }}" rel="stylesheet" type="text/css" />
 
 	<link rel="shortcut icon" href="{{ asset('favicon.ico') }}"/>
 
