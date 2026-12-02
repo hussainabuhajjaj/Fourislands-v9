@@ -30,7 +30,7 @@
                 <div class="row align-items-center">
                     <div class="col-md-4">
                         <div class="kt-input-icon kt-input-icon--left">
-                            <input type="text" class="form-control" placeholder="search" id="generalSearch">
+                            <input type="text" class="form-control" placeholder="Search" id="generalSearch">
                             <span class="kt-input-icon__icon kt-input-icon__icon--left"><span><i class="la la-search"></i></span></span>
                         </div>
                     </div>

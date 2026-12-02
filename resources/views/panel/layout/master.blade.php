@@ -2,28 +2,26 @@
 
 <html lang="en">
 <!-- begin::Head -->
-    <title>{{ $title }}</title>
+    <title>{{ $title ?? '' }} · {{ getSetting('site_name') ?: 'Four Islands' }}</title>
     @include('panel.layout.head')
     @stack('css')
 <!-- end::Head -->
 
-<!-- begin::Body -->
-<body class="kt-quick-panel--right kt-demo-panel--right kt-offcanvas-panel--right kt-header--fixed kt-header-mobile--fixed kt-subheader--enabled kt-subheader--fixed kt-subheader--solid kt-aside--enabled kt-aside--fixed kt-page--loading">
+{{-- The aside toggler stores its state in a plain JS cookie, so read it raw --}}
+<body class="kt-header--fixed kt-header-mobile--fixed kt-subheader--enabled kt-aside--enabled kt-aside--fixed kt-page--loading {{ ($_COOKIE['kt_aside_toggle_state'] ?? '') === 'on' ? 'kt-aside--minimize' : '' }}">
 
-<!-- begin:: Page -->
+<a href="#kt_content" class="sr-only sr-only-focusable fi-skip">Skip to content</a>
 
 <!-- begin:: Header Mobile -->
 <div id="kt_header_mobile" class="kt-header-mobile kt-header-mobile--fixed">
-    <div class="kt-header-mobile__logo">
-        <a href="index.html">
-            <img alt="Logo" src="{{ asset('panelAssets/media/logos/logo-light.png') }}"/>
-        </a>
-    </div>
+    <a href="{{ route('panel.index') }}" class="fi-brand">
+        <span class="fi-brand__mark" aria-hidden="true">{{ mb_substr(getSetting('site_name') ?: 'Four Islands', 0, 1) }}</span>
+        <span class="fi-brand__name">{{ getSetting('site_name') ?: 'Four Islands' }}</span>
+    </a>
     <div class="kt-header-mobile__toolbar">
-        <button class="kt-header-mobile__toggler kt-header-mobile__toggler--left" id="kt_aside_mobile_toggler">
-            <span></span></button>
-        <button class="kt-header-mobile__topbar-toggler" id="kt_header_mobile_topbar_toggler"><i
-                    class="flaticon-more"></i></button>
+        <button type="button" class="fi-rail-btn" id="kt_aside_mobile_toggler" aria-label="Open menu" aria-controls="kt_aside">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
     </div>
 </div>
 
@@ -38,7 +36,7 @@
             <!-- begin:: Header -->
                 @include('panel.layout.header')
             <!-- end:: Header -->
-            <div class="kt-content kt-grid__item kt-grid__item--fluid kt-grid kt-grid--hor" id="kt_content">
+            <main class="kt-content kt-grid__item kt-grid__item--fluid kt-grid kt-grid--hor" id="kt_content" tabindex="-1">
 
                 <!-- begin:: Content Head -->
                 @yield('content_head')
@@ -53,7 +51,7 @@
                 </div>
 
                 <!-- end:: Content -->
-            </div>
+            </main>
 
         </div>
     </div>
@@ -62,8 +60,8 @@
 <!-- end:: Page -->
 
 <!-- begin::Scrolltop -->
-<div id="kt_scrolltop" class="kt-scrolltop">
-    <i class="fa fa-arrow-up"></i>
+<div id="kt_scrolltop" class="kt-scrolltop" role="button" aria-label="Back to top">
+    <i class="fa fa-arrow-up" aria-hidden="true"></i>
 </div>
 <!-- end::Scrolltop -->
 
@@ -102,6 +100,7 @@ $(document).ready(function () {
                 }
 
                 var saveBtn = $('#m_login_signin_submit');
+                var saveLabel = saveBtn.html();
                 saveBtn.html('<i class="fa fa-spinner fa-pulse fa-fw"></i>').prop('disabled', true);
                 var formData = new FormData(form);
                 var url = $f.attr('action');
@@ -122,7 +121,7 @@ $(document).ready(function () {
                     processData: false,
                     contentType: false,
                     success: function (response) {
-                        saveBtn.html('Save').prop('disabled', false);
+                        saveBtn.html(saveLabel).prop('disabled', false);
                         if (response.status) {
                             Toast.fire({ icon: 'success', title: response.message });
                             setTimeout(function () {
@@ -133,7 +132,7 @@ $(document).ready(function () {
                         }
                     },
                     error: function (jqXhr) {
-                        saveBtn.html('Save').prop('disabled', false);
+                        saveBtn.html(saveLabel).prop('disabled', false);
                         getErrors(jqXhr, '/panel/index');
                     }
                 });

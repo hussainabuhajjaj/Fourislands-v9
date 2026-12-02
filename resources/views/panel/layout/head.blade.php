@@ -2,11 +2,13 @@
 	<base href="">
 	<meta charset="utf-8"/>
 
-	<meta name="description" content="Updates and statistics">
+	<meta name="description" content="Four Islands control panel">
 	<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 	<meta name="csrf-token" content="{{ csrf_token() }}">
 
-	<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 
 	<!--begin:: Vendor Plugins -->
 	<link href="{{ asset('panelAssets/css/perfect-scrollbar.css') }}" rel="stylesheet" type="text/css"/>
