@@ -139,6 +139,7 @@ final class AviationDealController extends Controller
             [$deal->id, $deal->id, $deal->id],
         );
 
+        $supplierSearch = $db->selectOne('SELECT * FROM aviation.panel_supplier_search(?)', [$deal->id]);
         $offers = $db->select('SELECT * FROM aviation.panel_supplier_offers(?)', [$deal->id]);
 
         $quotes = $db->select('SELECT * FROM aviation.panel_buyer_quotes(?)', [$deal->id]);
@@ -159,7 +160,7 @@ final class AviationDealController extends Controller
         $timeline = $db->select('SELECT * FROM aviation.panel_deal_timeline(?, ?, ?)',
             [$deal->id, $timelineKind, ($timelinePage - 1) * 50]);
 
-        return view('panel.aviation-deals.show', compact('deal', 'suppliers', 'offers', 'quotes', 'negotiations', 'rates', 'order', 'fulfillment',
+        return view('panel.aviation-deals.show', compact('deal', 'suppliers', 'supplierSearch', 'offers', 'quotes', 'negotiations', 'rates', 'order', 'fulfillment',
             'shipping', 'documents', 'shippingIssues', 'timelineKinds', 'timelineKind', 'timelinePage', 'timeline'));
     }
 
@@ -390,6 +391,31 @@ final class AviationDealController extends Controller
         };
 
         return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved', $message);
+    }
+
+    public function declineRfq(Request $request, int $deal, int $rfq): RedirectResponse
+    {
+        $outcome = $request->validate(['outcome' => 'required|in:out_of_stock,no_bid'])['outcome'];
+        $declined = DB::connection('aviation')->selectOne('SELECT aviation.record_panel_rfq_decline(?, ?, ?, ?) AS id',
+            [$deal, $rfq, $outcome, 'admin:'.$request->user('admin')->getAuthIdentifier()]);
+        if ($declined?->id === null) {
+            return back()->withErrors(['supplier' => 'Only a sent RFQ without a recorded offer can be marked as declined.'], 'supplier');
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved',
+            'RFQ #'.$rfq.' marked as declined. When every seller has declined, the supplier finder searches for more.');
+    }
+
+    public function findSuppliers(Request $request, int $deal): RedirectResponse
+    {
+        $search = DB::connection('aviation')->selectOne('SELECT aviation.request_supplier_search(?, ?) AS id',
+            [$deal, 'admin:'.$request->user('admin')->getAuthIdentifier()]);
+        if ($search?->id === null) {
+            return back()->withErrors(['supplier' => 'Supplier search is available while the deal is in review, sourcing or waiting on RFQs, with a condition set.'], 'supplier');
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved',
+            'Supplier search queued. The agent adds what it finds to the shortlist within about 10 minutes while agents are in draft or send mode.');
     }
 
     public function store(Request $request): RedirectResponse

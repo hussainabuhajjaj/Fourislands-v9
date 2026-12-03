@@ -18,7 +18,7 @@ BEGIN
             WHEN 'new' THEN ARRAY['needs_review','sourcing','lost','cancelled']
             WHEN 'needs_review' THEN ARRAY['sourcing','lost','cancelled']
             WHEN 'sourcing' THEN ARRAY['needs_review','rfq_sent','lost','cancelled']
-            WHEN 'rfq_sent' THEN ARRAY['needs_review','quotes_received','lost','cancelled']
+            WHEN 'rfq_sent' THEN ARRAY['needs_review','sourcing','quotes_received','lost','cancelled']
             WHEN 'quotes_received' THEN ARRAY['needs_review','quoted','lost','cancelled']
             WHEN 'quoted' THEN ARRAY['needs_review','po_received','lost','cancelled']
             WHEN 'po_received' THEN ARRAY['shipping','cancelled']

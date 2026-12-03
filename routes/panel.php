@@ -71,6 +71,10 @@ Route::group(['prefix' => 'panel', 'as' => 'panel.'], function () {
                 ->whereNumber(['deal', 'rfq'])->middleware('throttle:30,1')->name('rfqs.sync');
             Route::post('/{deal}/rfqs/{rfq}/replies', [AviationDealController::class, 'recordSupplierReply'])
                 ->whereNumber(['deal', 'rfq'])->middleware('throttle:30,1')->name('rfqs.replies.store');
+            Route::post('/{deal}/rfqs/{rfq}/decline', [AviationDealController::class, 'declineRfq'])
+                ->whereNumber(['deal', 'rfq'])->name('rfqs.decline');
+            Route::post('/{deal}/supplier-search', [AviationDealController::class, 'findSuppliers'])
+                ->whereNumber('deal')->middleware('throttle:10,1')->name('suppliers.search');
             Route::post('/{deal}/offers/{offer}/price', [AviationDealController::class, 'priceOffer'])
                 ->whereNumber(['deal', 'offer'])->middleware('throttle:30,1')->name('offers.price');
             Route::post('/{deal}/quotes/{quote}/approve', [AviationDealController::class, 'approveBuyerQuote'])

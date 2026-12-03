@@ -125,16 +125,35 @@
                 <button class="btn btn-primary" type="submit">Save listing</button>
             </form>
         @endif
+        @if (in_array($deal->status, ['needs_review', 'sourcing', 'rfq_sent'], true))
+            <div class="d-flex flex-wrap align-items-center mb-3">
+                <form class="mr-3 mb-2" method="POST" action="{{ route('panel.aviation-deals.suppliers.search', $deal->id) }}">
+                    @csrf
+                    <button class="btn btn-outline-primary btn-sm" type="submit" @disabled(in_array($supplierSearch?->status, ['queued', 'claimed'], true))>Find more suppliers</button>
+                </form>
+                <small class="text-muted mb-2">
+                    @if (! $supplierSearch)
+                        The agent searches outside the marketplace by itself once every seller has declined or stayed silent for 3 days.
+                    @elseif (in_array($supplierSearch->status, ['queued', 'claimed'], true))
+                        Agent search in progress.
+                    @elseif ($supplierSearch->status === 'failed')
+                        Last agent search failed: {{ $supplierSearch->note }}. Try again or source manually.
+                    @else
+                        Last agent search found {{ $supplierSearch->found }} {{ \Illuminate\Support\Str::plural('supplier', $supplierSearch->found) }}.
+                    @endif
+                </small>
+            </div>
+        @endif
         <div class="table-responsive">
             <table class="table fi-rows">
                 <thead><tr><th scope="col">Supplier</th><th scope="col">Part</th><th scope="col">Condition</th><th scope="col">Stock</th><th scope="col">RFQ</th></tr></thead>
                 <tbody>
                     @forelse ($suppliers as $supplier)
                         <tr>
-                            <td data-label="Supplier">{{ $supplier->company }}<small class="d-block text-muted">{{ $supplier->email }}</small></td>
+                            <td data-label="Supplier">{{ $supplier->company }}<small class="d-block text-muted">{{ $supplier->email }}</small>@if ($supplier->found_by)<small class="d-block text-info">Found by agent, not confirmed · <a href="{{ $supplier->source_url }}" target="_blank" rel="noopener noreferrer nofollow">source</a></small>@endif</td>
                             <td data-label="Part">{{ $supplier->part_number }}@unless($supplier->part_matches)<small class="d-block text-danger">Different part</small>@endunless</td>
                             <td data-label="Condition">{{ $supplier->condition }}@unless($supplier->condition_matches)<small class="d-block text-danger">Condition mismatch</small>@endunless</td>
-                            <td data-label="Stock">{{ $supplier->quantity }}@unless($supplier->quantity_covers)<small class="d-block text-danger">Insufficient stock</small>@endunless</td>
+                            <td data-label="Stock">{{ $supplier->quantity ?? 'Ask in RFQ' }}@unless($supplier->quantity_covers)<small class="d-block text-danger">Insufficient stock</small>@endunless</td>
                             <td data-label="RFQ">
                                 @if ($supplier->rfq_id)
                                     <span class="d-block mb-2">RFQ #{{ $supplier->rfq_id }}</span>
@@ -163,6 +182,18 @@
                                     </form>
                                 @else
                                     —
+                                @endif
+                                @if (in_array($supplier->rfq_status, ['out_of_stock', 'no_bid'], true))
+                                    <span class="d-block text-danger">Declined: {{ $supplier->rfq_status === 'out_of_stock' ? 'no stock' : 'will not quote' }}</span>
+                                @elseif ($supplier->rfq_id && $supplier->sent_at && $supplier->rfq_status === 'sent')
+                                    <details class="mt-2">
+                                        <summary>Seller declined</summary>
+                                        <form class="mt-2" method="POST" action="{{ route('panel.aviation-deals.rfqs.decline', [$deal->id, $supplier->rfq_id]) }}">
+                                            @csrf
+                                            <button class="btn btn-outline-danger btn-sm mb-1" name="outcome" value="out_of_stock" type="submit">No stock</button>
+                                            <button class="btn btn-outline-danger btn-sm mb-1" name="outcome" value="no_bid" type="submit">Will not quote</button>
+                                        </form>
+                                    </details>
                                 @endif
                                 @if ($supplier->rfq_id && $supplier->sent_at && in_array($supplier->rfq_status, ['sent', 'quoted'], true))
                                     <details class="mt-2" @if(old('rfq_id') == $supplier->rfq_id && $errors->supplier_reply->any()) open @endif>
