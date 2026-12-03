@@ -84,6 +84,10 @@ case "$phase" in
         prerequisite=029_mailbox_agent.sql
         migrations=(030_buyer_reply_negotiation.sql)
         ;;
+    agent-grants)
+        prerequisite=030_buyer_reply_negotiation.sql
+        migrations=(031_intake_role_grants.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2
