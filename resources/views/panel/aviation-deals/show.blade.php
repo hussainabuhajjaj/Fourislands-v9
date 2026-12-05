@@ -34,7 +34,7 @@
             </div>
         @endif
         <dl class="fi-facts">
-            @foreach (['Buyer email' => $deal->buyer_email, 'Certificates' => $deal->certificates, 'Source' => $deal->source, 'Reference' => $deal->reference] as $label => $value)
+            @foreach (['Buyer email' => $deal->buyer_email, 'Certificates' => $deal->certificates, 'Also accepts' => implode(', ', $terms['alternates']), 'Urgency' => $terms['aog'] ? 'AOG' : '', 'Source' => $deal->source, 'Reference' => $deal->reference] as $label => $value)
                 <div><dt>{{ $label }}</dt><dd><bdi>{{ $value ?: '—' }}</bdi></dd></div>
             @endforeach
         </dl>
@@ -43,6 +43,35 @@
                 <a href="#{{ $anchor }}">{{ $label }}</a>
             @endforeach
         </nav>
+        @if (in_array($deal->status, ['new', 'needs_review', 'sourcing', 'rfq_sent'], true))
+            <details class="mt-3" @if($errors->terms->any()) open @endif>
+                <summary>Accepted conditions and urgency</summary>
+                <form class="mt-3" action="{{ route('panel.aviation-deals.terms.update', $deal->id) }}" method="POST">
+                    @csrf
+                    @method('PATCH')
+                    @foreach ($errors->terms->all() as $error)
+                        <p class="text-danger" role="alert">{{ $error }}</p>
+                    @endforeach
+                    <fieldset class="form-group">
+                        <legend class="col-form-label">Besides {{ $deal->condition ?: 'the requested condition' }}, the buyer also accepts</legend>
+                        @foreach (['NE' => 'New', 'NS' => 'New surplus', 'OH' => 'Overhauled', 'SV' => 'Serviceable', 'AR' => 'As removed'] as $code => $name)
+                            @continue($code === strtoupper((string) $deal->condition))
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input" type="checkbox" id="terms-{{ $code }}" name="alternates[]" value="{{ $code }}" @checked(in_array($code, $terms['alternates'], true))>
+                                <label class="form-check-label" for="terms-{{ $code }}">{{ $code }} · {{ $name }}</label>
+                            </div>
+                        @endforeach
+                    </fieldset>
+                    <div class="form-check mb-3">
+                        <input type="hidden" name="aog" value="0">
+                        <input class="form-check-input" type="checkbox" id="terms-aog" name="aog" value="1" @checked($terms['aog'])>
+                        <label class="form-check-label" for="terms-aog">AOG · urgent, RFQs ask sellers to reply as soon as possible</label>
+                    </div>
+                    <p class="text-muted small">Used in RFQs drafted from now on. Sellers listing an accepted condition can be approved.</p>
+                    <button type="submit" class="btn btn-outline-primary">Save conditions and urgency</button>
+                </form>
+            </details>
+        @endif
         @if ($deal->source === 'stockmarket.aero' && in_array($deal->status, ['new', 'needs_review'], true))
             <details class="mt-3" @if($errors->buyer->any()) open @endif>
                 <summary>Edit buyer details</summary>
@@ -72,7 +101,7 @@
 <section class="card mt-4" id="deal-suppliers">
     <div class="card-body">
         <h2 class="h4">Supplier shortlist</h2>
-        <p class="text-muted">Use the quantity listed for a single condition. Approval requires an exact part and condition match and enough units for the full request.</p>
+        <p class="text-muted">Use the quantity listed for a single condition. Approval requires an exact part, the requested or an accepted condition, and enough units for the full request.</p>
         @if ($errors->supplier->any())
             <div class="alert alert-danger" role="alert">
                 <ul class="mb-0">

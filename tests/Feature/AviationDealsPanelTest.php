@@ -179,6 +179,32 @@ class AviationDealsPanelTest extends TestCase
         \Illuminate\Support\Facades\Http::assertNothingSent();
     }
 
+    public function test_operator_sets_accepted_conditions_and_aog(): void
+    {
+        $db = \Mockery::mock(ConnectionInterface::class);
+        DB::partialMock()->shouldReceive('connection')->with('aviation')->once()->andReturn($db);
+        $db->shouldReceive('selectOne')->with(
+            'SELECT aviation.set_panel_deal_terms(?, CAST(? AS text[]), CAST(? AS boolean), ?) AS id',
+            [42, '{NS,SV}', true, 'admin:7']
+        )->once()->andReturn((object) ['id' => 42]);
+
+        $admin = new Admin;
+        $admin->id = 7;
+        $this->actingAs($admin, 'admin')->withoutMiddleware(PermissionMiddleware::class)
+            ->patch('/panel/aviation-deals/42/terms', ['alternates' => ['NS', 'SV'], 'aog' => '1'])
+            ->assertRedirect('/panel/aviation-deals/42');
+    }
+
+    public function test_deal_terms_reject_unknown_conditions(): void
+    {
+        DB::partialMock()->shouldNotReceive('connection');
+        $admin = new Admin;
+        $admin->id = 7;
+        $this->actingAs($admin, 'admin')->withoutMiddleware(PermissionMiddleware::class)
+            ->patch('/panel/aviation-deals/42/terms', ['alternates' => ['XX'], 'aog' => '0'])
+            ->assertSessionHasErrorsIn('terms', 'alternates.0');
+    }
+
     public function test_operator_can_add_a_supplier_listing_to_an_existing_deal(): void
     {
         $db = \Mockery::mock(ConnectionInterface::class);

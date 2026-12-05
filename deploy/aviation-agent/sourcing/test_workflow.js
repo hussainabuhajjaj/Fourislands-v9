@@ -67,3 +67,19 @@ for (const [mode, flows] of Object.entries({draft: ['draft', 'send'], review: ['
   }
 }
 console.log('Agent-control gates verified.');
+
+// Approved suppliers get their RFQ drafts without a manual start: every 5 minutes, through the same claim.
+const schedule = workflow.nodes.find(node => node.name === 'Every 5 Minutes');
+const awaiting = workflow.nodes.find(node => node.name === 'Approved Without Draft');
+const claim = workflow.nodes.find(node => node.name === 'Claim Supplier RFQs');
+assert.equal(schedule.type, 'n8n-nodes-base.scheduleTrigger');
+assert.deepEqual(schedule.parameters.rule.interval, [{field: 'minutes', minutesInterval: 5}]);
+assert.deepEqual(workflow.connections[schedule.name].main, [[{node: awaiting.name, type: 'main', index: 0}]]);
+assert.deepEqual(workflow.connections[awaiting.name].main, [[{node: claim.name, type: 'main', index: 0}]]);
+assert.match(awaiting.parameters.query, /aviation\.approved_rfqs_awaiting_draft\(\d+\)/);
+const claimArgs = new Function('$json', 'return ' + claim.parameters.options.queryReplacement.slice(3, -2));
+// PostgreSQL bigint[] arrives as strings; a manual start sends numbers.
+assert.deepEqual(claimArgs({deal_id: '10', approved_supplier_ids: ['26', '27']}), ['10', '{26,27}']);
+assert.deepEqual(claimArgs({deal_id: 10, approved_supplier_ids: [26]}), [10, '{26}']);
+assert.throws(() => claimArgs({deal_id: 10, approved_supplier_ids: ['1); DROP']}), /Invalid supplier ID/);
+console.log('RFQ auto-start verified.');

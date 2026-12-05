@@ -96,6 +96,10 @@ case "$phase" in
         prerequisite=032_supplier_finder.sql
         migrations=(033_supplier_search_note.sql)
         ;;
+    deal-terms)
+        prerequisite=033_supplier_search_note.sql
+        migrations=(034_deal_terms_and_rfq_autostart.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

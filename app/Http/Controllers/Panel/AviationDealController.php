@@ -139,6 +139,8 @@ final class AviationDealController extends Controller
             [$deal->id, $deal->id, $deal->id],
         );
 
+        $terms = $db->selectOne('SELECT array_to_json(alternate_conditions) AS alternates, aog FROM aviation.panel_deal_terms(?)', [$deal->id]);
+        $terms = ['alternates' => json_decode($terms->alternates ?? '[]', true), 'aog' => (bool) ($terms->aog ?? false)];
         $supplierSearch = $db->selectOne('SELECT * FROM aviation.panel_supplier_search(?)', [$deal->id]);
         $offers = $db->select('SELECT * FROM aviation.panel_supplier_offers(?)', [$deal->id]);
 
@@ -160,7 +162,7 @@ final class AviationDealController extends Controller
         $timeline = $db->select('SELECT * FROM aviation.panel_deal_timeline(?, ?, ?)',
             [$deal->id, $timelineKind, ($timelinePage - 1) * 50]);
 
-        return view('panel.aviation-deals.show', compact('deal', 'suppliers', 'supplierSearch', 'offers', 'quotes', 'negotiations', 'rates', 'order', 'fulfillment',
+        return view('panel.aviation-deals.show', compact('deal', 'terms', 'suppliers', 'supplierSearch', 'offers', 'quotes', 'negotiations', 'rates', 'order', 'fulfillment',
             'shipping', 'documents', 'shippingIssues', 'timelineKinds', 'timelineKind', 'timelinePage', 'timeline'));
     }
 
@@ -202,6 +204,25 @@ final class AviationDealController extends Controller
         }
 
         return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved', 'Buyer details saved.');
+    }
+
+    public function updateTerms(Request $request, int $deal): RedirectResponse
+    {
+        $data = $request->validateWithBag('terms', [
+            'alternates' => 'array',
+            'alternates.*' => 'in:NE,NS,OH,SV,AR',
+            'aog' => 'boolean',
+        ]);
+        $result = DB::connection('aviation')->selectOne(
+            'SELECT aviation.set_panel_deal_terms(?, CAST(? AS text[]), CAST(? AS boolean), ?) AS id',
+            [$deal, '{'.implode(',', $data['alternates'] ?? []).'}', $request->boolean('aog'),
+                'admin:'.$request->user('admin')->getAuthIdentifier()],
+        );
+        if ($result?->id === null) {
+            return back()->withErrors(['terms' => 'Accepted conditions and urgency can only change while the deal is being sourced.'], 'terms');
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved', 'Accepted conditions and urgency saved.');
     }
 
     public function removeSupplier(Request $request, int $deal, int $listing): RedirectResponse

@@ -139,6 +139,40 @@
         "mode": "runOnceForAllItems",
         "jsCode": "return $(\"Sourcing Request\").all();"
       }
+    },
+    {
+      "name": "Every 5 Minutes",
+      "id": "every-5-minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -250,
+        -160
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Approved Without Draft",
+      "id": "approved-without-draft",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        -160
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT deal_id, approved_supplier_ids FROM aviation.approved_rfqs_awaiting_draft(10)"
+      }
     }
   ],
   "connections": {
@@ -209,6 +243,28 @@
       ]
     },
     "Restore Trigger Input": {
+      "main": [
+        [
+          {
+            "node": "Claim Supplier RFQs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Approved Without Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved Without Draft": {
       "main": [
         [
           {
