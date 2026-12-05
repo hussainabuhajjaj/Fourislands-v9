@@ -44,7 +44,8 @@ BEGIN
     ASSERT (SELECT quantity IS NULL AND quantity_covers AND part_matches AND condition_matches AND rfq_id IS NULL
                 AND found_by = 'agent:supplier_finder' AND source_url = 'https://parts.test/p/FIXTURE-001' AND email = 'sales@parts.test'
             FROM aviation.panel_supplier_listings(fixture.id) WHERE id = listing);
-    ASSERT aviation.finish_supplier_search(found_search.search_id, NULL) = 'done';
+    ASSERT aviation.finish_supplier_search(found_search.search_id, NULL, 'web search returned 2; 1 sent to page check') = 'done';
+    ASSERT (SELECT note FROM supplier_searches WHERE id = found_search.search_id) = 'web search returned 2; 1 sent to page check';
     ASSERT aviation.finish_supplier_search(found_search.search_id, NULL) IS NULL, 'finished once';
     ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_search_done' AND (output->>'found')::int = 1);
     ASSERT aviation.record_supplier_suggestion(found_search.search_id, 'Late Co', 'late@late.test', 'https://late.test/p') IS NULL,
@@ -59,7 +60,7 @@ BEGIN
     manual := aviation.request_supplier_search(fixture.id, 'admin:1');
     ASSERT manual IS NOT NULL AND aviation.request_supplier_search(fixture.id, 'admin:1') = manual, 'one open search per deal';
     ASSERT (SELECT search_id FROM aviation.claim_supplier_searches(5, 3)) = manual;
-    ASSERT aviation.finish_supplier_search(manual, 'web search failed') = 'failed';
+    ASSERT aviation.finish_supplier_search(manual, 'web search failed', 'ignored when the search failed') = 'failed';
     ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_search_needs_review' AND output->>'note' = 'web search failed');
     ASSERT (SELECT status FROM aviation.panel_supplier_search(fixture.id)) = 'failed';
 

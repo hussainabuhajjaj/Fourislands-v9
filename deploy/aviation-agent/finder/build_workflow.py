@@ -52,9 +52,9 @@ node("Find Suppliers", "httpRequest", 4.2, {
  input: 'Part number: ' + $json.part_number + '\\nCondition wanted: ' + $json.condition + '\\nQuantity: ' + $json.quantity
    + ($json.certificates.length ? '\\nCertificates: ' + $json.certificates.join(', ') : '')
    + '\\nExcluded emails: ' + $json.known_emails.join(', '),
- text: {format: {type: 'json_schema', name: 'suppliers', strict: true, schema: __SCHEMA__}}
+ text: {format: {type: 'json_schema', name: 'suppliers', strict: true, schema: __SCHEMA__ } }
 }) }}""".replace("__MODEL__", json.dumps(os.environ.get("AVIATION_FINDER_MODEL", "gpt-4.1-mini")))
-    .replace("__INSTRUCTIONS__", json.dumps(INSTRUCTIONS)).replace("__SCHEMA__", json.dumps(SCHEMA)),
+    .replace("__INSTRUCTIONS__", json.dumps(INSTRUCTIONS)).replace("__SCHEMA__", json.dumps(SCHEMA).replace("}}", "} }").replace("}}", "} }")),
     "options": {"timeout": 120000}}, onError="continueRegularOutput")
 node("Pick Candidates", "code", 2, {"mode": "runOnceForAllItems", "jsCode": (directory / "pick_candidates.js").read_text()})
 node("Is Candidate", "if", 2.2, {"conditions": {"options": {"typeValidation": "strict"}, "combinator": "and", "conditions": [{
@@ -63,18 +63,23 @@ node("Is Candidate", "if", 2.2, {"conditions": {"options": {"typeValidation": "s
 node("Fetch Page", "httpRequest", 4.2, {"url": "={{ $json.source_url }}",
      "options": {"timeout": 20000, "response": {"response": {"responseFormat": "text"}}}}, onError="continueRegularOutput")
 node("Check Page", "code", 2, {"mode": "runOnceForAllItems", "jsCode": (directory / "check_page.js").read_text()})
+node("Page Passed", "if", 2.2, {"conditions": {"options": {"typeValidation": "strict"}, "combinator": "and", "conditions": [{
+    "leftValue": "={{ $json.passed === true }}", "rightValue": "",
+    "operator": {"type": "boolean", "operation": "true", "singleValue": True}}]}})
 node("Record Suggestion", "postgres", 2.6, {"operation": "executeQuery",
      "query": "SELECT aviation.record_supplier_suggestion($1::bigint, $2, $3, $4) AS listing_id",
      "options": {"queryReplacement": "={{ [$json.search_id, $json.company, $json.email, $json.source_url] }}"}})
+node("Summarize Search", "code", 2, {"mode": "runOnceForAllItems", "jsCode": (directory / "summarize_search.js").read_text()})
 node("Finish Search", "postgres", 2.6, {"operation": "executeQuery",
-     "query": "SELECT aviation.finish_supplier_search($1::bigint, $2) AS status",
-     "options": {"queryReplacement": "={{ [$json.search_id, $json.failure] }}"}})
+     "query": "SELECT aviation.finish_supplier_search($1::bigint, $2, $3) AS status",
+     "options": {"queryReplacement": "={{ [$json.search_id, $json.failure, $json.summary] }}"}})
 
 for start, end in [("Every 10 Minutes", "Claim Supplier Searches"), ("Claim Supplier Searches", "Has Search"), ("Has Search", "Find Suppliers"),
                    ("Find Suppliers", "Pick Candidates"), ("Pick Candidates", "Is Candidate"),
-                   ("Is Candidate", "Fetch Page"), ("Fetch Page", "Check Page"), ("Check Page", "Record Suggestion")]:
+                   ("Is Candidate", "Fetch Page"), ("Fetch Page", "Check Page"), ("Check Page", "Page Passed"), ("Page Passed", "Record Suggestion"),
+                   ("Summarize Search", "Finish Search")]:
     connect(start, end)
-connect("Is Candidate", "Finish Search", output=1)
+connect("Is Candidate", "Summarize Search", output=1)
 
 workflow = {"name": "Aviation Supplier Finder", "active": False, "nodes": nodes, "connections": connections,
             "settings": {"executionOrder": "v1", "saveDataErrorExecution": "all",

@@ -1,0 +1,14 @@
+// One finish item per search -> adds why page-checked candidates were dropped, then the note is cut to fit.
+// Check Page has not run when no search had a candidate, so its absence means nothing was page-checked.
+let checks = [];
+try { checks = $('Check Page').all().map(item => item.json); } catch (error) { checks = []; }
+return $input.all().map(item => {
+  const finish = item.json;
+  if (finish.failure) return {json: {...finish, summary: null}};
+  const dropped = {};
+  checks.filter(check => check.search_id === finish.search_id && !check.passed)
+    .forEach(check => { dropped[check.reason] = (dropped[check.reason] || 0) + 1; });
+  const reasons = Object.entries(dropped).map(([reason, count]) => count + ' ' + reason).join(', ');
+  const summary = (finish.summary || '') + (reasons ? '; page check dropped ' + reasons : '');
+  return {json: {...finish, summary: summary.slice(0, 300) || null}};
+});

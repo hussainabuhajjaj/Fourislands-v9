@@ -12,6 +12,13 @@ assert.deepEqual(['paused', 'shadow', 'draft', 'send'].map(mode => allowed({mode
 assert.deepEqual(next('Restore Trigger Input'), ['Claim Buyer Replies']);
 assert.deepEqual(next('Check Offer'), ['Record Reply']);
 assert.ok(workflow.nodes.every(n => !/drafts|\/send|modify/.test(n.parameters.url ?? '')), 'reads mail only');
+// n8n ends an expression at the first "}}": the request body may hold only its own opening and closing pair.
+const extract = workflow.nodes.find(n => n.name === 'Extract Offer').parameters.jsonBody;
+assert.equal(extract.split('}}').length, 2, 'no "}}" inside the request expression');
+assert.equal(extract.split('{{').length, 2, 'no "{{" inside the request expression');
+const request = JSON.parse(new Function('$json', 'return ' + extract.trim().slice(3, -2))({text: 'We accept 1200 USD'}));
+assert.equal(request.response_format.json_schema.name, 'buyer_offer');
+assert.equal(request.messages[1].content, 'We accept 1200 USD');
 
 // Only the buyer's new text: quoted history with our own price is dropped.
 const prepare = (message) => new Function('$json', '$', read('prepare_text.js'))(message,

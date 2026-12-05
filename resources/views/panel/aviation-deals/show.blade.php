@@ -140,6 +140,9 @@
                         Last agent search failed: {{ $supplierSearch->note }}. Try again or source manually.
                     @else
                         Last agent search found {{ $supplierSearch->found }} {{ \Illuminate\Support\Str::plural('supplier', $supplierSearch->found) }}.
+                        @if ($supplierSearch->note)
+                            <span class="d-block">Agent notes: {{ $supplierSearch->note }}.</span>
+                        @endif
                     @endif
                 </small>
             </div>
