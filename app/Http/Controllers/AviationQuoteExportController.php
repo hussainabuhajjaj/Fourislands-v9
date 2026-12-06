@@ -62,7 +62,8 @@ final class AviationQuoteExportController
                     'Cache-Control' => 'private, no-store',
                 ]);
             }
-            $payload = $ninja->gmailDraft(config('aviation.gmail_sender'), $row->buyer_email, $row->quote_number, $pdf);
+            $signature = $db->selectOne('SELECT signature FROM aviation.agent_control()')?->signature;
+            $payload = $ninja->gmailDraft(config('aviation.gmail_sender'), $row->buyer_email, $row->quote_number, $pdf, $signature);
         } catch (InvalidArgumentException|RuntimeException $exception) {
             if ($exception instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface
                 || $exception instanceof \Illuminate\Database\QueryException) {

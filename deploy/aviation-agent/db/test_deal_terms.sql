@@ -48,6 +48,13 @@ BEGIN
     UPDATE rfqs SET draft_claimed_at = NULL WHERE deal_id = fixture.id AND supplier_id = supplier;
     SELECT * INTO STRICT draft FROM aviation.prepare_supplier_rfqs(fixture.id, 5, 'USD', ARRAY[supplier]);
     ASSERT draft.message LIKE 'Please quote price and availability%' AND draft.message LIKE '%Condition: NE' || E'\n' || '%', draft.message;
+
+    -- The mailbox signature closes the draft once one is set (035).
+    ASSERT draft.message LIKE '%quote validity.', draft.message;
+    PERFORM aviation.set_agent_mailbox('sales@terms.test', 'Four Islands Sales', 'Regards,' || chr(10) || 'Four Islands Sales', 'admin:1');
+    UPDATE rfqs SET draft_claimed_at = NULL WHERE deal_id = fixture.id AND supplier_id = supplier;
+    SELECT * INTO STRICT draft FROM aviation.prepare_supplier_rfqs(fixture.id, 5, 'USD', ARRAY[supplier]);
+    ASSERT draft.message LIKE '%quote validity.' || E'\n\n' || 'Regards,' || E'\n' || 'Four Islands Sales', draft.message;
 END
 $$;
 ROLLBACK;

@@ -58,6 +58,9 @@ const mime = Buffer.from(draft.raw, 'base64url').toString();
 assert.match(mime, /^To: buyer@example[.]test\r\n/);
 assert.match(mime, /In-Reply-To: <fixture@example[.]test>/);
 assert.match(Buffer.from(mime.split('\r\n\r\n')[1], 'base64').toString(), /^Gracias/);
+const signed = buildDraft({ language: 'en', signature: 'Regards,\nFour Islands Sales' }, () => ({ item: { json: event } })).json.message;
+assert.equal(Buffer.from(Buffer.from(signed.raw, 'base64url').toString().split('\r\n\r\n')[1], 'base64').toString(),
+  'Thank you for your inquiry. We received your request and will review it.\n\nRegards,\nFour Islands Sales');
 console.log('Spanish draft MIME and draft-only workflow checks passed.');
 
 const condition = name => new Function('$', 'return ' + workflow.nodes.find(node => node.name === name)

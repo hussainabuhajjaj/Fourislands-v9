@@ -377,7 +377,7 @@ final class InvoiceNinjaQuotes
         return $pdf;
     }
 
-    public function gmailDraft(string $sender, string $recipient, string $quoteNumber, string $pdf): array
+    public function gmailDraft(string $sender, string $recipient, string $quoteNumber, string $pdf, ?string $signature = null): array
     {
         if (! filter_var($sender, FILTER_VALIDATE_EMAIL) || ! filter_var($recipient, FILTER_VALIDATE_EMAIL)
             || ! $this->validId($quoteNumber) || ! $this->validPdf($pdf)) {
@@ -388,7 +388,7 @@ final class InvoiceNinjaQuotes
             ->from($sender)
             ->to($recipient)
             ->subject("Quote {$quoteNumber}")
-            ->text('Thank you for your inquiry. Please find our quotation attached.')
+            ->text('Thank you for your inquiry. Please find our quotation attached.'.($signature ? "\n\n".$signature : ''))
             ->attach($pdf, "{$quoteNumber}.pdf", 'application/pdf');
 
         return ['message' => ['raw' => rtrim(strtr(base64_encode($message->toString()), '+/', '-_'), '=')]];

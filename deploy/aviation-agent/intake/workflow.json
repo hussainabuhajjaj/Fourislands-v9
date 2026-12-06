@@ -371,7 +371,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "UPDATE aviation.intake_events SET draft_claimed_at = now() WHERE source = 'gmail' AND event_id = $1 AND draft_claimed_at IS NULL RETURNING event_id, classification->>'language' AS language",
+        "query": "UPDATE aviation.intake_events SET draft_claimed_at = now() WHERE source = 'gmail' AND event_id = $1 AND draft_claimed_at IS NULL RETURNING event_id, classification->>'language' AS language, (SELECT signature FROM aviation.agent_control()) AS signature",
         "options": {
           "queryReplacement": "={{ [$('Prepare Gmail Action').item.json.id] }}"
         }
@@ -388,7 +388,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "\n const event = $('Prepare Gmail Action').item.json;\n const body = $json.language === 'es'\n  ? 'Gracias por su consulta. Hemos recibido su solicitud y la revisaremos.'\n  : 'Thank you for your inquiry. We received your request and will review it.';\n const subject = Buffer.from('Re: ' + event.subject).toString('base64');\n const raw = ['To: ' + event.sender, 'Subject: =?UTF-8?B?' + subject + '?=',\n   'In-Reply-To: ' + event.messageId, 'References: ' + event.messageId,\n   'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8',\n   'Content-Transfer-Encoding: base64', '', Buffer.from(body).toString('base64')].join('\\r\\n');\n return {json:{message:{threadId:event.thread,raw:Buffer.from(raw).toString('base64url')}}};\n"
+        "jsCode": "\n const event = $('Prepare Gmail Action').item.json;\n const body = ($json.language === 'es'\n  ? 'Gracias por su consulta. Hemos recibido su solicitud y la revisaremos.'\n  : 'Thank you for your inquiry. We received your request and will review it.')\n  + ($json.signature ? '\\n\\n' + $json.signature : '');\n const subject = Buffer.from('Re: ' + event.subject).toString('base64');\n const raw = ['To: ' + event.sender, 'Subject: =?UTF-8?B?' + subject + '?=',\n   'In-Reply-To: ' + event.messageId, 'References: ' + event.messageId,\n   'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8',\n   'Content-Transfer-Encoding: base64', '', Buffer.from(body).toString('base64')].join('\\r\\n');\n return {json:{message:{threadId:event.thread,raw:Buffer.from(raw).toString('base64url')}}};\n"
       }
     },
     {

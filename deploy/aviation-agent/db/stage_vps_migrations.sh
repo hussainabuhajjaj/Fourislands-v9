@@ -100,6 +100,10 @@ case "$phase" in
         prerequisite=033_supplier_search_note.sql
         migrations=(034_deal_terms_and_rfq_autostart.sql)
         ;;
+    rfq-signature)
+        prerequisite=034_deal_terms_and_rfq_autostart.sql
+        migrations=(035_rfq_signature.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

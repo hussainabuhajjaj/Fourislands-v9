@@ -41,6 +41,8 @@ class AviationQuoteExportEndpointTest extends TestCase
             ->once()->andReturn((object) ['id' => 9]);
         $database->shouldReceive('selectOne')->with('SELECT aviation.record_customer_quote_export(?, ?) AS id', [9, 'fixtureQuote'])
             ->once()->andReturn((object) ['id' => 9]);
+        $database->shouldReceive('selectOne')->with('SELECT signature FROM aviation.agent_control()')
+            ->once()->andReturn((object) ['signature' => "Regards,\nFour Islands Sales"]);
         $database->shouldReceive('selectOne')->with('SELECT aviation.claim_customer_quote_gmail(?) AS claimed', [9])
             ->once()->andReturn((object) ['claimed' => true]);
         $database->shouldReceive('selectOne')->with('SELECT aviation.record_customer_quote_gmail(?, ?) AS id', [9, 'r-fixture'])

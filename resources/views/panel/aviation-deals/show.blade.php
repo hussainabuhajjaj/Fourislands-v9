@@ -52,8 +52,9 @@
                     @foreach ($errors->terms->all() as $error)
                         <p class="text-danger" role="alert">{{ $error }}</p>
                     @endforeach
-                    <fieldset class="form-group">
-                        <legend class="col-form-label">Besides {{ $deal->condition ?: 'the requested condition' }}, the buyer also accepts</legend>
+                    {{-- A group, not a fieldset: the panel stylesheet squeezes <legend> to one letter per line. --}}
+                    <div class="form-group" role="group" aria-labelledby="terms-alternates">
+                        <p class="mb-2" id="terms-alternates">Besides {{ $deal->condition ?: 'the requested condition' }}, the buyer also accepts</p>
                         @foreach (['NE' => 'New', 'NS' => 'New surplus', 'OH' => 'Overhauled', 'SV' => 'Serviceable', 'AR' => 'As removed'] as $code => $name)
                             @continue($code === strtoupper((string) $deal->condition))
                             <div class="form-check form-check-inline">
@@ -61,7 +62,7 @@
                                 <label class="form-check-label" for="terms-{{ $code }}">{{ $code }} · {{ $name }}</label>
                             </div>
                         @endforeach
-                    </fieldset>
+                    </div>
                     <div class="form-check mb-3">
                         <input type="hidden" name="aog" value="0">
                         <input class="form-check-input" type="checkbox" id="terms-aog" name="aog" value="1" @checked($terms['aog'])>

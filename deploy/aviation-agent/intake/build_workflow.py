@@ -128,14 +128,15 @@ branch("Eligible Draft", r"""={{ (() => {
 })() }}""")
 node("Claim Draft", "postgres", 2.6, {
     "operation": "executeQuery",
-    "query": "UPDATE aviation.intake_events SET draft_claimed_at = now() WHERE source = 'gmail' AND event_id = $1 AND draft_claimed_at IS NULL RETURNING event_id, classification->>'language' AS language",
+    "query": "UPDATE aviation.intake_events SET draft_claimed_at = now() WHERE source = 'gmail' AND event_id = $1 AND draft_claimed_at IS NULL RETURNING event_id, classification->>'language' AS language, (SELECT signature FROM aviation.agent_control()) AS signature",
     "options": {"queryReplacement": "={{ [$('Prepare Gmail Action').item.json.id] }}"},
 })
 code("Build Draft Message", r"""
  const event = $('Prepare Gmail Action').item.json;
- const body = $json.language === 'es'
+ const body = ($json.language === 'es'
   ? 'Gracias por su consulta. Hemos recibido su solicitud y la revisaremos.'
-  : 'Thank you for your inquiry. We received your request and will review it.';
+  : 'Thank you for your inquiry. We received your request and will review it.')
+  + ($json.signature ? '\n\n' + $json.signature : '');
  const subject = Buffer.from('Re: ' + event.subject).toString('base64');
  const raw = ['To: ' + event.sender, 'Subject: =?UTF-8?B?' + subject + '?=',
    'In-Reply-To: ' + event.messageId, 'References: ' + event.messageId,

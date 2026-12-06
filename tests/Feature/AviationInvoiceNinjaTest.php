@@ -80,6 +80,10 @@ class AviationInvoiceNinjaTest extends TestCase
         $this->assertStringContainsString('filename=FI-8-V2.pdf', $mime);
         $this->assertStringContainsString(base64_encode(self::PDF), $mime);
 
+        $signed = $ninja->gmailDraft('office@example.test', 'buyer@example.test', 'FI-8-V2', $pdf, "Regards,\nFour Islands Sales");
+        $signedMime = base64_decode(strtr($signed['message']['raw'], '-_', '+/'), true);
+        $this->assertMatchesRegularExpression('/quotation attached\.\r?\n\r?\nRegards,\r?\nFour Islands Sales/', quoted_printable_decode($signedMime));
+
         Http::assertSentCount(2);
         Http::assertSent(fn (Request $request) => $request->method() === 'POST'
             && $request->url() === self::ORIGIN.'/api/v1/quotes'
