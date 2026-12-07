@@ -49,9 +49,33 @@ class AviationAgentBoardTest extends TestCase
             ->assertRedirect('/panel/aviation-deals/board')->assertSessionHasErrors('approval');
     }
 
+    public function test_reports_page_shows_the_chosen_period(): void
+    {
+        $report = [
+            'period' => 'week', 'from' => '2026-11-30 00:00:00+00', 'to' => '2026-12-07 00:00:00+00',
+            'deals' => ['new' => [['id' => 10, 'part' => '1221235-17', 'buyer' => 'AOG Global', 'status' => 'rfq_sent']],
+                'status_changes' => ['rfq_sent' => 1], 'won' => 0, 'lost' => 0, 'open_by_status' => ['rfq_sent' => 1], 'stuck' => []],
+            'suppliers' => ['rfqs_sent' => 5, 'rfqs_answered' => 1, 'declined' => 0, 'suggested' => 3, 'no_reply_3_days' => 4,
+                'offers' => [['deal_id' => 10, 'supplier' => 'Multiflight', 'price' => 8695, 'currency' => 'USD', 'condition' => 'NE', 'lead_time_days' => 90]]],
+            'money' => ['quotes_sent' => [], 'orders_won' => [], 'open_supplier_purchases' => 0],
+            'agents' => ['actions' => ['agent:supplier-replies' => 2], 'drafts_made' => ['supplier_follow_up' => 2], 'messages_sent' => 0,
+                'pending_approvals' => 1, 'problem_count' => 1, 'problems' => [['occurred_at' => '2026-12-07 15:09', 'deal_id' => null,
+                    'actor' => 'n8n:Aviation Intake', 'action' => 'workflow_error', 'note' => 'Get Message: Gmail returned 401']]],
+        ];
+        $aviation = \Mockery::mock(ConnectionInterface::class);
+        $aviation->shouldReceive('selectOne')->with('SELECT aviation.agent_report(?) AS report', ['week'])->once()
+            ->andReturn((object) ['report' => json_encode($report)]);
+        DB::partialMock()->shouldReceive('connection')->with('aviation')->once()->andReturn($aviation);
+
+        $this->actingAs($this->admin(), 'admin')->withoutMiddleware(PermissionMiddleware::class)
+            ->get('/panel/aviation-deals/reports?period=week')->assertOk()
+            ->assertSee('Agent report · Last 7 days')->assertSee('Multiflight')->assertSee('USD 8,695.00')
+            ->assertSee('Workflow error')->assertSee('Get Message: Gmail returned 401')->assertSee('Supplier follow up: 2');
+    }
+
     public function test_board_routes_require_the_aviation_permission(): void
     {
-        foreach (['panel.aviation-deals.board', 'panel.aviation-deals.approvals.decide'] as $route) {
+        foreach (['panel.aviation-deals.board', 'panel.aviation-deals.reports', 'panel.aviation-deals.approvals.decide'] as $route) {
             $this->assertContains('permission:manage_aviation_deals,admin', app('router')->getRoutes()->getByName($route)->gatherMiddleware());
         }
         $this->post('/panel/aviation-deals/approvals/4/decide', ['decision' => 'send'])->assertRedirect(route('panel.showLogin'));

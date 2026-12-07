@@ -40,7 +40,7 @@ BEGIN
     listing := aviation.record_supplier_suggestion(found_search.search_id, ' Parts Co ', 'Sales@Parts.test', 'https://parts.test/p/FIXTURE-001');
     ASSERT listing IS NOT NULL;
     ASSERT aviation.record_supplier_suggestion(found_search.search_id, 'Parts Co', 'sales@parts.test', 'https://parts.test/x') IS NULL, 'listed once';
-    ASSERT (SELECT status FROM deals WHERE id = fixture.id) = 'sourcing', 'new suppliers reopen sourcing';
+    ASSERT (SELECT status FROM deals WHERE id = fixture.id) = 'rfq_sent', 'new suppliers keep the deal in rfq_sent (041)';
     ASSERT (SELECT quantity IS NULL AND quantity_covers AND part_matches AND condition_matches AND rfq_id IS NULL
                 AND found_by = 'agent:supplier_finder' AND source_url = 'https://parts.test/p/FIXTURE-001' AND email = 'sales@parts.test'
             FROM aviation.panel_supplier_listings(fixture.id) WHERE id = listing);
@@ -54,6 +54,11 @@ BEGIN
     -- The operator still approves the suggestion before an RFQ exists.
     ASSERT NOT EXISTS (SELECT FROM rfqs r JOIN contacts c ON c.id = r.supplier_id WHERE c.email = 'sales@parts.test');
     ASSERT aviation.approve_deal_supplier_listing(fixture.id, listing, 'admin:1') IS NOT NULL;
+    ASSERT (SELECT status FROM deals WHERE id = fixture.id) = 'rfq_sent', 'approving keeps rfq_sent (041)';
+    ASSERT (SELECT approved_supplier_ids FROM aviation.approved_rfqs_awaiting_draft(5) WHERE deal_id = fixture.id)
+        = ARRAY[(SELECT id FROM contacts WHERE email = 'sales@parts.test' AND type = 'supplier')], 'RFQ agent drafts it';
+    ASSERT aviation.record_deal_supplier_listing(fixture.id, 'Manual Co', 'manual@manual.test', 'FIXTURE001', 'NE', 1) IS NOT NULL,
+        'operator adds a supplier after RFQs were sent (041)';
 
     -- A requested search runs again; a failed one is flagged for the operator.
     ASSERT aviation.request_supplier_search(fixture.id, 'agent:supplier_finder') IS NULL, 'only admins request';

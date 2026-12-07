@@ -121,7 +121,7 @@
                 </ul>
             </div>
         @endif
-        @php($canSource = in_array($deal->status, ['new', 'needs_review', 'sourcing'], true))
+        @php($canSource = in_array($deal->status, ['new', 'needs_review', 'sourcing', 'rfq_sent', 'quotes_received'], true))
         @if ($canSource)
             <form class="mb-4" method="POST" action="{{ route('panel.aviation-deals.suppliers.store', $deal->id) }}">
                 @csrf
@@ -202,7 +202,7 @@
                                         @endif
                                     @elseif ($supplier->export_in_progress)
                                         <small class="text-muted">Check Invoice Ninja for FI-RFQ-{{ $supplier->rfq_id }} before retrying.</small>
-                                    @elseif ($canSource && $supplier->part_matches && $supplier->condition_matches && $supplier->quantity_covers)
+                                    @elseif ($deal->status === 'sourcing' && $supplier->part_matches && $supplier->condition_matches && $supplier->quantity_covers)
                                         <form method="POST" action="{{ route('panel.aviation-deals.rfqs.export', [$deal->id, $supplier->rfq_id]) }}">
                                             @csrf
                                             <button class="btn btn-outline-primary btn-sm" type="submit">Create unsent RFQ draft</button>

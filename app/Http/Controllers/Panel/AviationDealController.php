@@ -58,6 +58,14 @@ final class AviationDealController extends Controller
         ]);
     }
 
+    public function reports(Request $request): View
+    {
+        $period = in_array($request->query('period'), ['day', 'week', 'month'], true) ? $request->query('period') : 'day';
+        $report = DB::connection('aviation')->selectOne('SELECT aviation.agent_report(?) AS report', [$period])->report;
+
+        return view('panel.aviation-deals.reports', ['period' => $period, 'report' => json_decode($report, true)]);
+    }
+
     public function decideApproval(Request $request, int $approval): RedirectResponse
     {
         $data = $request->validate(['decision' => 'required|in:approved,rejected']);
