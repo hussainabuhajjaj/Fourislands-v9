@@ -97,6 +97,33 @@ BEGIN
     ASSERT aviation.record_supplier_follow_up_draft('sr-flagged', 'draft-sr-2') IS NULL, 'one draft per offer';
     ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_follow_up_drafted' AND input->>'gmail_id' = 'sr-flagged');
 
+    -- Buyer emails on an unquoted deal give the aircraft and a target price; only values with a clear basis count.
+    INSERT INTO email_messages VALUES ('bc-1', 't-bc', 'buyer_mail', fixture.id, true), ('bc-2', 't-bc', 'buyer_mail', fixture.id, true),
+        ('bc-3', 't-bc', 'buyer_mail', fixture.id, true);
+    ASSERT aviation.set_agent_control('shadow', NULL, 'admin:1') = 'shadow';
+    ASSERT NOT EXISTS (SELECT FROM aviation.claim_buyer_context(10));
+    ASSERT aviation.set_agent_control('draft', NULL, 'admin:1') = 'draft';
+    ASSERT (SELECT array_agg(gmail_id ORDER BY gmail_id) FROM aviation.claim_buyer_context(10)) @> '{bc-1,bc-2,bc-3}';
+    ASSERT aviation.record_buyer_context('bc-1', '{"aircraft":null,"target_price":"99","currency":"USD","price_basis":null}', NULL)
+        = CASE WHEN fixture.qty = 1 THEN 'recorded' ELSE 'nothing' END, 'no basis counts only for one unit';
+    ASSERT aviation.record_buyer_context('bc-2', '{"aircraft":" Cessna  210 ","target_price":"8416","currency":"usd","price_basis":"each"}', NULL) = 'recorded';
+    ASSERT (SELECT (aircraft, buyer_target_unit_price, buyer_target_currency) FROM deals WHERE id = fixture.id)
+        = ('Cessna 210'::text, 8416::numeric, 'USD'::text);
+    ASSERT aviation.record_buyer_context('bc-3', NULL, 'gmail message unavailable') = 'failed';
+    ASSERT aviation.record_buyer_context('bc-2', '{}', NULL) IS NULL, 'read once';
+    ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'buyer_context_recorded' AND input->>'gmail_id' = 'bc-2');
+
+    -- The follow-up answers the aircraft question and asks for the most we can pay: 8416 / 1.15 = 7318.26.
+    DECLARE body text := aviation.supplier_follow_up_body('sr-flagged');
+    BEGIN
+        ASSERT body LIKE E'%(RFQ ' || fixture_rfq.id || E').\n\nThe parts are for a Cessna 210.\n%', body;
+        ASSERT body LIKE '%To proceed, we need a price of USD 7318.26 per unit or lower. Can you meet it?', body;
+    END;
+    ASSERT aviation.supplier_follow_up_body('sr-high') NOT LIKE '%Cessna%', 'no aircraft question, no answer';
+    ASSERT aviation.supplier_follow_up_body('sr-high') LIKE '%lower offer of USD 4100%', 'already under target: competing offer';
+    UPDATE deals SET buyer_target_currency = 'EUR' WHERE id = fixture.id;
+    ASSERT aviation.supplier_follow_up_body('sr-flagged') LIKE '%best price%', 'a target in another currency is not used';
+
     -- A decline closes the RFQ the same way the panel's "Seller declined" does; bad numbers are never cast.
     UPDATE rfqs SET status = 'sent' WHERE id = fixture_rfq.id;
     INSERT INTO email_messages VALUES ('sr-decline', 't-sr', 'supplier_mail', fixture.id, true),

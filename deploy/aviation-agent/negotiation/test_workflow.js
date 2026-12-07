@@ -45,4 +45,24 @@ assert.deepEqual(check({offer_total: null, currency: null}, 'Thanks, we will con
 const failed = new Function('$json', '$', read('check_offer.js'))({error: {message: 'rate limit'}},
   () => ({item: {json: {gmail_id: 'g1', text: 'some text', failure: null}}})).json;
 assert.equal(failed.failure, 'offer extraction failed');
+// Buyer context branch: gated like the negotiator; keeps only the aircraft and target the buyer wrote (Max on deal 10).
+assert.deepEqual(next('Context Restore Trigger Input'), ['Claim Buyer Context']);
+assert.deepEqual(next('Check Context'), ['Record Context']);
+const contextBody = workflow.nodes.find(n => n.name === 'Extract Context').parameters.jsonBody;
+assert.equal(contextBody.split('}}').length, 2);
+assert.ok(workflow.nodes.find(n => n.name === 'Prepare Context Text').parameters.jsCode.includes("$('Claim Buyer Context')"));
+const max = 'Hi Bedour,\n\nThanks for the quote. It\'s for a Cessna 210, qty 2. I have another offer on new at USD 8,416 each, '
+  + 'can you match or beat that?\n\nThanks,\nMax';
+const context = (found, text = max) => new Function('$json', '$', read('check_context.js'))(
+  {choices: [{finish_reason: 'stop', message: {content: JSON.stringify(found)}}]},
+  () => ({item: {json: {gmail_id: 'b1', text, failure: null}}})).json;
+assert.deepEqual(context({aircraft: 'Cessna 210', target_price: '8,416', currency: 'USD', price_basis: 'each'}).facts,
+  {aircraft: 'Cessna 210', target_price: '8416', currency: 'USD', price_basis: 'each'});
+assert.deepEqual(context({aircraft: 'Boeing 737', target_price: '8000', currency: 'EUR', price_basis: 'total'}).facts,
+  {aircraft: null, target_price: null, currency: null, price_basis: null}, 'nothing the buyer did not write');
+assert.equal(new Function('$json', '$', read('check_context.js'))({choices: []},
+  () => ({item: {json: {gmail_id: 'b1', text: max, failure: null}}})).json.failure, 'context extraction failed');
+const contextRecord = new Function('$json', 'return ' + workflow.nodes.find(n => n.name === 'Record Context')
+  .parameters.options.queryReplacement.slice(3, -2));
+assert.deepEqual(contextRecord({gmail_id: 'b1', facts: null, failure: 'x'}), ['b1', null, 'x']);
 console.log('Buyer reply negotiator gate, quoted-text cut and offer check verified.');
