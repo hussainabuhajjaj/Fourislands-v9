@@ -39,6 +39,18 @@ BEGIN
     ASSERT r.deal_id IS NULL AND r.kind = 'other' AND NOT r.needs_review;
     ASSERT NOT EXISTS (SELECT FROM audit_log WHERE input->>'gmail_id' = 'm-other');
 
+    -- A colleague at the supplier's company answers a sent RFQ; free-mail domains never count.
+    SELECT * INTO r FROM aviation.link_mailbox_message('m-early', 't-early', 'stores@' || split_part(supplier, '@', 2), 'Quote');
+    ASSERT r.deal_id IS NULL, 'no RFQ sent yet';
+    UPDATE rfqs SET sent_at = now() WHERE deal_id = fixture.id;
+    SELECT * INTO r FROM aviation.link_mailbox_message('m-colleague', 't-colleague', 'Stores@' || split_part(supplier, '@', 2), 'Quote');
+    ASSERT r.deal_id = fixture.id AND r.kind = 'supplier' AND NOT r.needs_review, r::text;
+    ASSERT (SELECT category FROM email_messages WHERE gmail_id = 'm-colleague') = 'supplier_mail';
+    UPDATE contacts SET email = 'fixture.supplier@gmail.com' WHERE email = supplier;
+    SELECT * INTO r FROM aviation.link_mailbox_message('m-free', 't-free', 'someone@gmail.com', 'Quote');
+    ASSERT r.deal_id IS NULL AND r.kind = 'other', r::text;
+    UPDATE contacts SET email = supplier WHERE email = 'fixture.supplier@gmail.com';
+
     -- The deal thread wins whoever writes in it.
     UPDATE deals SET gmail_thread_id = 't-deal' WHERE id = fixture.id;
     SELECT * INTO r FROM aviation.link_mailbox_message('m-thread', 't-deal', 'colleague@example.org', 'fwd');
