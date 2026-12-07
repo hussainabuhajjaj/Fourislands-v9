@@ -29,6 +29,7 @@
             <div class="kt-portlet__head">
                 <div class="kt-portlet__head-label"><h2 class="kt-portlet__head-title" id="deals-title">Deals ({{ count($deals) }})</h2></div>
                 <a class="fi-card-link" href="{{ route('panel.aviation-deals.board') }}">Agent board</a>
+                <a class="fi-card-link" href="{{ route('panel.aviation-deals.reports') }}">Reports</a>
             </div>
             @if ($deals)
                 <table class="table fi-rows">

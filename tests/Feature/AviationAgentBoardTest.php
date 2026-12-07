@@ -67,10 +67,16 @@ class AviationAgentBoardTest extends TestCase
             ->andReturn((object) ['report' => json_encode($report)]);
         DB::partialMock()->shouldReceive('connection')->with('aviation')->once()->andReturn($aviation);
 
-        $this->actingAs($this->admin(), 'admin')->withoutMiddleware(PermissionMiddleware::class)
+        \Illuminate\Support\Facades\Gate::before(fn ($user, $ability) => $ability === 'manage_aviation_deals' ?: null);
+
+        $page = $this->actingAs($this->admin(), 'admin')->withoutMiddleware(PermissionMiddleware::class)
             ->get('/panel/aviation-deals/reports?period=week')->assertOk()
             ->assertSee('Agent report · Last 7 days')->assertSee('Multiflight')->assertSee('USD 8,695.00')
-            ->assertSee('Workflow error')->assertSee('Get Message: Gmail returned 401')->assertSee('Supplier follow up: 2');
+            ->assertSee('Workflow error')->assertSee('Get Message: Gmail returned 401')->assertSee('Supplier follow up: 2')
+            ->assertSee('30 Nov 2026, 00:00')  // shown in UTC
+            ->assertSeeInOrder(['title="Reports"', 'aria-current="page"'], false);
+        $this->assertStringContainsString('title="Reports"  aria-current="page"', $page->getContent());
+        $this->assertStringNotContainsString('title="Deals"  aria-current="page"', $page->getContent(), 'Deals is not marked current');
     }
 
     public function test_board_routes_require_the_aviation_permission(): void

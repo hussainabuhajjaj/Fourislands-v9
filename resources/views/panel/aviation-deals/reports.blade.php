@@ -5,7 +5,7 @@
     $stages = \App\Http\Controllers\Panel\AviationDealController::STAGES;
     $humanize = fn ($value) => ucfirst(str_replace(['_', ':'], [' ', ': '], (string) $value));
     $stage = fn ($status) => $stages[$status][0] ?? $humanize($status);
-    $when = fn ($value) => $value ? \Carbon\Carbon::parse($value)->format('j M Y, H:i') : '—';
+    $when = fn ($value) => $value ? \Carbon\Carbon::parse($value)->utc()->format('j M Y, H:i') : '—';
     $deals = $report['deals'];
     $suppliers = $report['suppliers'];
     $money = $report['money'];

@@ -6,8 +6,9 @@
             ['Dashboard', 'fa-home', 'panel.index', 'match' => 'panel.index'],
         ],
         'Aviation' => [
-            ['Deals', 'fa-plane', 'panel.aviation-deals.index', 'can' => 'manage_aviation_deals', 'match' => 'panel.aviation-deals.*', 'except' => 'panel.aviation-deals.board'],
+            ['Deals', 'fa-plane', 'panel.aviation-deals.index', 'can' => 'manage_aviation_deals', 'match' => 'panel.aviation-deals.*', 'except' => ['panel.aviation-deals.board', 'panel.aviation-deals.reports']],
             ['Agent board', 'fa-columns', 'panel.aviation-deals.board', 'can' => 'manage_aviation_deals', 'match' => 'panel.aviation-deals.board'],
+            ['Reports', 'fa-chart-bar', 'panel.aviation-deals.reports', 'can' => 'manage_aviation_deals', 'match' => 'panel.aviation-deals.reports'],
             ['Quote requests', 'fa-file-invoice', 'panel.quote-requests.index', 'can' => 'show_quote-requests', 'match' => 'panel.quote-requests.*'],
         ],
         'Messages' => [
@@ -52,7 +53,7 @@
                 continue;
             }
             $active = request()->routeIs($item['match'])
-                && ! (isset($item['except']) && request()->routeIs($item['except']));
+                && ! (isset($item['except']) && request()->routeIs(...(array) $item['except']));
             $rows[$section][] = compact('label', 'icon', 'route', 'active') + ['count' => $item['count'] ?? null];
         }
     }
