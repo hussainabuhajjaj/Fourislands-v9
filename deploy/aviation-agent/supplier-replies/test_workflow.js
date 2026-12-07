@@ -12,7 +12,9 @@ assert.deepEqual(['paused', 'shadow', 'draft', 'send'].map(mode => allowed({mode
 assert.deepEqual(next('Restore Trigger Input'), ['Claim Supplier Replies']);
 assert.deepEqual(next('Check Reply'), ['Record Reply']);
 assert.deepEqual(workflow.nodes.filter(n => /drafts|\/send|modify/.test(n.parameters.url ?? '')).map(n => n.name),
-  ['Create Follow-up Draft'], 'only drafts, never sends');
+  ['Create Follow-up Draft', 'Create Chase Draft'], 'only drafts, never sends');
+assert.deepEqual(next('Chases Restore Trigger Input'), ['Claim Chases']);
+assert.deepEqual(next('Buyer Quotes Restore Trigger Input'), ['Claim Buyer Quotes']);
 assert.deepEqual(next('Follow-ups Restore Trigger Input'), ['Claim Follow-ups']);
 assert.deepEqual(next('Create Follow-up Draft'), ['Record Follow-up Draft']);
 // n8n ends an expression at the first "}}": the request body may hold only its own opening and closing pair.
@@ -101,5 +103,31 @@ assert.equal(followUp([{name: 'From', value: 'not an address'}]).draft, null, 'n
 const recordDraft = new Function('$json', '$', 'return ' + workflow.nodes.find(n => n.name === 'Record Follow-up Draft')
   .parameters.options.queryReplacement.slice(3, -2));
 assert.deepEqual(recordDraft({id: 'r-1'}, () => ({item: {json: {gmail_id: 'g1'}}})), ['g1', 'r-1']);
+
+// A chase goes to the RFQ's supplier (not to us, who wrote the RFQ), in our RFQ's thread.
+const chaseCode = workflow.nodes.find(n => n.name === 'Build Chase').parameters.jsCode;
+const chased = new Function('$json', '$', chaseCode)({threadId: 'rfq-thread', payload: {headers: [
+  {name: 'From', value: 'Sales <sales@fourislands.example>'}, {name: 'Subject', value: 'RFQ 11 - 1221235-17'},
+  {name: 'Message-ID', value: '<rfq@mail>'}]}},
+  name => { assert.equal(name, 'Claim Chases');
+    return {item: {json: {rfq_id: 11, supplier_email: 'sales@baspartsales.example', body: 'Hello,\nFollowing up.'}}}; }).json;
+assert.equal(chased.rfq_id, 11);
+const chaseMime = Buffer.from(chased.draft.message.raw, 'base64url').toString();
+assert.match(chaseMime, /^To: sales@baspartsales\.example\r\n/);
+assert.match(chaseMime, /In-Reply-To: <rfq@mail>\r\n/);
+assert.equal(chased.draft.message.threadId, 'rfq-thread');
+
+// The buyer quote request matches Laravel's strict validation: numbers, not the strings Postgres returns for bigint.
+const priceBody = workflow.nodes.find(n => n.name === 'Price Buyer Quote').parameters.jsonBody;
+assert.equal(priceBody.split('}}').length, 2);
+assert.deepEqual(JSON.parse(new Function('$json', 'return ' + priceBody.slice(3, -2))(
+  {deal_id: '10', supplier_quote_id: '2', request_key: 'auto-offer-2', quote_currency: 'USD', currency_places: 2})),
+  {deal_id: 10, supplier_quote_id: 2, request_key: 'auto-offer-2', quote_currency: 'USD', currency_places: 2});
+const recordQuote = new Function('$json', '$', 'return ' + workflow.nodes.find(n => n.name === 'Record Buyer Quote')
+  .parameters.options.queryReplacement.slice(3, -2));
+const claimQuote = () => ({item: {json: {supplier_quote_id: '2'}}});
+assert.deepEqual(recordQuote({id: 7}, claimQuote), ['2', 7, null]);
+assert.deepEqual(recordQuote({error: {message: 'The selected quote requires review.'}}, claimQuote),
+  ['2', null, 'The selected quote requires review.']);
 
 console.log('Supplier reply reader gate, quoted-text cut and checks verified.');

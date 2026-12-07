@@ -178,7 +178,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// A reply draft in the supplier's thread: to whoever wrote (or their Reply-To), threaded by Message-ID.\nconst claim = $('Claim Follow-ups').item.json;\nconst header = name => ($json.payload?.headers ?? []).find(h => h.name?.toLowerCase() === name)?.value ?? '';\nconst to = (header('reply-to') || header('from')).replace(/[\\r\\n]/g, ' ').trim();\nconst address = to.match(/<([^<>\\s]+@[^<>\\s]+)>/)?.[1] ?? to;\nif (!$json.threadId || !/^[^\\s<>@,;:\"]+@[^\\s<>@,;:\"]+[.][A-Za-z]{2,}$/.test(address) || !claim.body) {\n  return {json: {gmail_id: claim.gmail_id, draft: null}};  // nothing created: the claim is retried later\n}\nconst original = header('subject').replace(/[\\r\\n]/g, ' ').trim();\nconst subject = /^re:/i.test(original) ? original : 'Re: ' + original;\nconst messageId = header('message-id').replace(/[\\r\\n]/g, '').trim();\nconst references = (header('references').replace(/[\\r\\n]/g, ' ') + ' ' + messageId).trim();\nconst raw = [\n  'To: ' + address,\n  'Subject: =?UTF-8?B?' + Buffer.from(subject).toString('base64') + '?=',\n  ...(messageId ? ['In-Reply-To: ' + messageId, 'References: ' + references] : []),\n  'MIME-Version: 1.0',\n  'Content-Type: text/plain; charset=UTF-8',\n  'Content-Transfer-Encoding: base64',\n  '',\n  Buffer.from(claim.body).toString('base64'),\n].join('\\r\\n');\nreturn {json: {gmail_id: claim.gmail_id, draft: {message: {raw: Buffer.from(raw).toString('base64url'), threadId: $json.threadId}}}};\n"
+        "jsCode": "// A reply draft in the supplier's thread: to whoever wrote (or their Reply-To), threaded by Message-ID.\n// A chase replies to our own sent RFQ, so its recipient comes from the claim instead.\nconst claim = $('Claim Follow-ups').item.json;\nconst header = name => ($json.payload?.headers ?? []).find(h => h.name?.toLowerCase() === name)?.value ?? '';\nconst to = (claim.supplier_email ?? (header('reply-to') || header('from'))).replace(/[\\r\\n]/g, ' ').trim();\nconst address = to.match(/<([^<>\\s]+@[^<>\\s]+)>/)?.[1] ?? to;\nif (!$json.threadId || !/^[^\\s<>@,;:\"]+@[^\\s<>@,;:\"]+[.][A-Za-z]{2,}$/.test(address) || !claim.body) {\n  return {json: {gmail_id: claim.gmail_id, rfq_id: claim.rfq_id, draft: null}};  // nothing created: the claim is retried later\n}\nconst original = header('subject').replace(/[\\r\\n]/g, ' ').trim();\nconst subject = /^re:/i.test(original) ? original : 'Re: ' + original;\nconst messageId = header('message-id').replace(/[\\r\\n]/g, '').trim();\nconst references = (header('references').replace(/[\\r\\n]/g, ' ') + ' ' + messageId).trim();\nconst raw = [\n  'To: ' + address,\n  'Subject: =?UTF-8?B?' + Buffer.from(subject).toString('base64') + '?=',\n  ...(messageId ? ['In-Reply-To: ' + messageId, 'References: ' + references] : []),\n  'MIME-Version: 1.0',\n  'Content-Type: text/plain; charset=UTF-8',\n  'Content-Transfer-Encoding: base64',\n  '',\n  Buffer.from(claim.body).toString('base64'),\n].join('\\r\\n');\nreturn {json: {gmail_id: claim.gmail_id, rfq_id: claim.rfq_id, draft: {message: {raw: Buffer.from(raw).toString('base64url'), threadId: $json.threadId}}}};\n"
       }
     },
     {
@@ -215,6 +215,185 @@
         "query": "SELECT aviation.record_supplier_follow_up_draft($1, $2) AS approval_id",
         "options": {
           "queryReplacement": "={{ [$('Build Follow-up').item.json.gmail_id, $json.id ?? null] }}"
+        }
+      }
+    },
+    {
+      "name": "Every Hour (Chases)",
+      "id": "every-hour-(chases)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        2860,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Claim Chases",
+      "id": "claim-chases",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        3080,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM aviation.claim_supplier_chases(5)"
+      }
+    },
+    {
+      "name": "Get RFQ Headers",
+      "id": "get-rfq-headers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3300,
+        0
+      ],
+      "parameters": {
+        "url": "={{ 'https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent($json.gmail_message_id) + '?format=metadata&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=References' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Build Chase",
+      "id": "build-chase",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3520,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// A reply draft in the supplier's thread: to whoever wrote (or their Reply-To), threaded by Message-ID.\n// A chase replies to our own sent RFQ, so its recipient comes from the claim instead.\nconst claim = $('Claim Chases').item.json;\nconst header = name => ($json.payload?.headers ?? []).find(h => h.name?.toLowerCase() === name)?.value ?? '';\nconst to = (claim.supplier_email ?? (header('reply-to') || header('from'))).replace(/[\\r\\n]/g, ' ').trim();\nconst address = to.match(/<([^<>\\s]+@[^<>\\s]+)>/)?.[1] ?? to;\nif (!$json.threadId || !/^[^\\s<>@,;:\"]+@[^\\s<>@,;:\"]+[.][A-Za-z]{2,}$/.test(address) || !claim.body) {\n  return {json: {gmail_id: claim.gmail_id, rfq_id: claim.rfq_id, draft: null}};  // nothing created: the claim is retried later\n}\nconst original = header('subject').replace(/[\\r\\n]/g, ' ').trim();\nconst subject = /^re:/i.test(original) ? original : 'Re: ' + original;\nconst messageId = header('message-id').replace(/[\\r\\n]/g, '').trim();\nconst references = (header('references').replace(/[\\r\\n]/g, ' ') + ' ' + messageId).trim();\nconst raw = [\n  'To: ' + address,\n  'Subject: =?UTF-8?B?' + Buffer.from(subject).toString('base64') + '?=',\n  ...(messageId ? ['In-Reply-To: ' + messageId, 'References: ' + references] : []),\n  'MIME-Version: 1.0',\n  'Content-Type: text/plain; charset=UTF-8',\n  'Content-Transfer-Encoding: base64',\n  '',\n  Buffer.from(claim.body).toString('base64'),\n].join('\\r\\n');\nreturn {json: {gmail_id: claim.gmail_id, rfq_id: claim.rfq_id, draft: {message: {raw: Buffer.from(raw).toString('base64url'), threadId: $json.threadId}}}};\n"
+      }
+    },
+    {
+      "name": "Create Chase Draft",
+      "id": "create-chase-draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3740,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.draft) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Record Chase Draft",
+      "id": "record-chase-draft",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        3960,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.record_supplier_chase_draft($1::bigint, $2) AS approval_id",
+        "options": {
+          "queryReplacement": "={{ [$('Build Chase').item.json.rfq_id, $json.id ?? null] }}"
+        }
+      }
+    },
+    {
+      "name": "Every 15 Minutes (Buyer Quotes)",
+      "id": "every-15-minutes-(buyer-quotes)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        4180,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Claim Buyer Quotes",
+      "id": "claim-buyer-quotes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        4400,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM aviation.claim_auto_buyer_quotes(5)"
+      }
+    },
+    {
+      "name": "Price Buyer Quote",
+      "id": "price-buyer-quote",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4620,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://fourislands.net/api/aviation/quotes",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({deal_id: Number($json.deal_id), supplier_quote_id: Number($json.supplier_quote_id), request_key: $json.request_key, quote_currency: $json.quote_currency, currency_places: Number($json.currency_places)}) }}",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Record Buyer Quote",
+      "id": "record-buyer-quote",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        4840,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.record_auto_buyer_quote($1::bigint, $2::bigint, $3) AS result",
+        "options": {
+          "queryReplacement": "={{ [$('Claim Buyer Quotes').item.json.supplier_quote_id, $json.id ?? null, $json.id ? null : String($json.error?.message ?? $json.message ?? 'not priced').slice(0, 200)] }}"
         }
       }
     },
@@ -332,6 +511,122 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "jsCode": "return $(\"Every 5 Minutes (Follow-ups)\").all();"
+      }
+    },
+    {
+      "name": "Chases Read Agent Control",
+      "id": "chases-read-agent-control",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2860,
+        160
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT mode, reviewer_email FROM aviation.agent_control()"
+      }
+    },
+    {
+      "name": "Chases Agents Allowed",
+      "id": "chases-agents-allowed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3110,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ [\"draft\", \"send\"].includes($json.mode) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Chases Restore Trigger Input",
+      "id": "chases-restore-trigger-input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $(\"Every Hour (Chases)\").all();"
+      }
+    },
+    {
+      "name": "Buyer Quotes Read Agent Control",
+      "id": "buyer-quotes-read-agent-control",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        4180,
+        160
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT mode, reviewer_email FROM aviation.agent_control()"
+      }
+    },
+    {
+      "name": "Buyer Quotes Agents Allowed",
+      "id": "buyer-quotes-agents-allowed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4430,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ [\"draft\", \"send\"].includes($json.mode) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Buyer Quotes Restore Trigger Input",
+      "id": "buyer-quotes-restore-trigger-input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4680,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $(\"Every 15 Minutes (Buyer Quotes)\").all();"
       }
     }
   ],
@@ -457,6 +752,94 @@
         ]
       ]
     },
+    "Every Hour (Chases)": {
+      "main": [
+        [
+          {
+            "node": "Chases Read Agent Control",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Chases": {
+      "main": [
+        [
+          {
+            "node": "Get RFQ Headers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get RFQ Headers": {
+      "main": [
+        [
+          {
+            "node": "Build Chase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Chase": {
+      "main": [
+        [
+          {
+            "node": "Create Chase Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Chase Draft": {
+      "main": [
+        [
+          {
+            "node": "Record Chase Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 15 Minutes (Buyer Quotes)": {
+      "main": [
+        [
+          {
+            "node": "Buyer Quotes Read Agent Control",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Buyer Quotes": {
+      "main": [
+        [
+          {
+            "node": "Price Buyer Quote",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Price Buyer Quote": {
+      "main": [
+        [
+          {
+            "node": "Record Buyer Quote",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Read Agent Control": {
       "main": [
         [
@@ -517,6 +900,72 @@
         [
           {
             "node": "Claim Follow-ups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chases Read Agent Control": {
+      "main": [
+        [
+          {
+            "node": "Chases Agents Allowed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chases Agents Allowed": {
+      "main": [
+        [
+          {
+            "node": "Chases Restore Trigger Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chases Restore Trigger Input": {
+      "main": [
+        [
+          {
+            "node": "Claim Chases",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buyer Quotes Read Agent Control": {
+      "main": [
+        [
+          {
+            "node": "Buyer Quotes Agents Allowed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buyer Quotes Agents Allowed": {
+      "main": [
+        [
+          {
+            "node": "Buyer Quotes Restore Trigger Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buyer Quotes Restore Trigger Input": {
+      "main": [
+        [
+          {
+            "node": "Claim Buyer Quotes",
             "type": "main",
             "index": 0
           }

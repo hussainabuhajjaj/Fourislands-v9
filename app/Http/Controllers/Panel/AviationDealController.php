@@ -387,6 +387,20 @@ final class AviationDealController extends Controller
             ->with('marketplace_saved', 'Buyer quote version '.$quote->version.' is ready for review.');
     }
 
+    public function acceptOfferSender(Request $request, int $deal, int $offer): RedirectResponse
+    {
+        $result = DB::connection('aviation')->selectOne(
+            'SELECT aviation.accept_offer_sender(?, ?, ?) AS id',
+            [$deal, $offer, 'admin:'.$request->user('admin')->getAuthIdentifier()],
+        );
+        if ($result?->id === null) {
+            return back()->withErrors(['quote' => 'This offer has no sender to accept.'], 'pricing');
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)
+            ->with('marketplace_saved', 'Sender accepted for this offer.');
+    }
+
     public function approveBuyerQuote(Request $request, int $deal, int $quote): RedirectResponse
     {
         $result = DB::connection('aviation')->selectOne(

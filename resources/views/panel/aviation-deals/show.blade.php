@@ -320,6 +320,12 @@
                             <td data-label="Valid until">{{ $offer->valid_until ?: '—' }}</td>
                             <td data-label="Review">
                                 {{ $offer->review_reasons ?: 'No parser flags' }}
+                                @if (str_contains((string) $offer->review_reasons, 'colleague_address'))
+                                    <form class="mt-2" method="POST" action="{{ route('panel.aviation-deals.offers.accept-sender', [$deal->id, $offer->id]) }}">
+                                        @csrf
+                                        <button type="submit" class="btn btn-outline-secondary btn-sm">Accept sender for this supplier</button>
+                                    </form>
+                                @endif
                                 @if ($canPrice && ! $offer->review_reasons && $offer->currency)
                                     @php($editingOffer = old('offer_id') == $offer->id && $errors->pricing->any())
                                     <details class="mt-2" @if($editingOffer) open @endif>

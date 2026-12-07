@@ -98,9 +98,49 @@ follow = ["Every 5 Minutes (Follow-ups)", "Claim Follow-ups", "Get Reply Headers
 for start, end in zip(follow, follow[1:]):
     connect(start, end)
 
+# Chases: an RFQ with no reply after 3 days gets a reply draft in our own RFQ thread, queued for approval.
+node("Every Hour (Chases)", "scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "hours", "hoursInterval": 1}]}})
+node("Claim Chases", "postgres", 2.6, {"operation": "executeQuery", "query": "SELECT * FROM aviation.claim_supplier_chases(5)"})
+node("Get RFQ Headers", "httpRequest", 4.2, {
+    "url": "={{ 'https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent($json.gmail_message_id) + '?format=metadata&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=References' }}",
+    "authentication": "predefinedCredentialType", "nodeCredentialType": "gmailOAuth2"}, onError="continueRegularOutput")
+node("Build Chase", "code", 2, {"mode": "runOnceForEachItem",
+     "jsCode": (directory / "build_follow_up.js").read_text().replace("$('Claim Follow-ups')", "$('Claim Chases')")})
+node("Create Chase Draft", "httpRequest", 4.2, {
+    "method": "POST", "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+    "authentication": "predefinedCredentialType", "nodeCredentialType": "gmailOAuth2",
+    "sendBody": True, "specifyBody": "json", "jsonBody": "={{ JSON.stringify($json.draft) }}"}, onError="continueRegularOutput")
+node("Record Chase Draft", "postgres", 2.6, {"operation": "executeQuery",
+     "query": "SELECT aviation.record_supplier_chase_draft($1::bigint, $2) AS approval_id",
+     "options": {"queryReplacement": "={{ [$('Build Chase').item.json.rfq_id, $json.id ?? null] }}"}})
+chase = ["Every Hour (Chases)", "Claim Chases", "Get RFQ Headers", "Build Chase", "Create Chase Draft", "Record Chase Draft"]
+for start, end in zip(chase, chase[1:]):
+    connect(start, end)
+
+# Buyer quotes: the cheapest clean offer within the buyer's target is priced by Laravel's margin rules into a
+# buyer quote draft that waits for the operator's approval on the deal page.
+node("Every 15 Minutes (Buyer Quotes)", "scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "minutes", "minutesInterval": 15}]}})
+node("Claim Buyer Quotes", "postgres", 2.6, {"operation": "executeQuery", "query": "SELECT * FROM aviation.claim_auto_buyer_quotes(5)"})
+node("Price Buyer Quote", "httpRequest", 4.2, {
+    "method": "POST", "url": "https://fourislands.net/api/aviation/quotes",
+    "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth",
+    "sendBody": True, "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({deal_id: Number($json.deal_id), supplier_quote_id: Number($json.supplier_quote_id), "
+                "request_key: $json.request_key, quote_currency: $json.quote_currency, currency_places: Number($json.currency_places)}) }}",
+    "options": {"redirect": {"redirect": {"followRedirects": False}}}}, onError="continueRegularOutput")
+node("Record Buyer Quote", "postgres", 2.6, {"operation": "executeQuery",
+     "query": "SELECT aviation.record_auto_buyer_quote($1::bigint, $2::bigint, $3) AS result",
+     "options": {"queryReplacement": "={{ [$('Claim Buyer Quotes').item.json.supplier_quote_id, $json.id ?? null, "
+                 "$json.id ? null : String($json.error?.message ?? $json.message ?? 'not priced').slice(0, 200)] }}"}})
+quotes = ["Every 15 Minutes (Buyer Quotes)", "Claim Buyer Quotes", "Price Buyer Quote", "Record Buyer Quote"]
+for start, end in zip(quotes, quotes[1:]):
+    connect(start, end)
+
 workflow = {"name": "Aviation Supplier Reply Reader", "active": False, "nodes": nodes, "connections": connections,
             "settings": {"executionOrder": "v1", "saveDataErrorExecution": "all",
                          "saveDataSuccessExecution": "none", "saveManualExecutions": False}}
 add_gate(workflow, "Every 5 Minutes", ["draft", "send"])
 add_gate(workflow, "Every 5 Minutes (Follow-ups)", ["draft", "send"], prefix="Follow-ups ")
+add_gate(workflow, "Every Hour (Chases)", ["draft", "send"], prefix="Chases ")
+add_gate(workflow, "Every 15 Minutes (Buyer Quotes)", ["draft", "send"], prefix="Buyer Quotes ")
 print(json.dumps(workflow, indent=2))
