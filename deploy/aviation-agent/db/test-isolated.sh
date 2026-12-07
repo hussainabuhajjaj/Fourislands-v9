@@ -26,7 +26,7 @@ bash migrate.sh "${connection[@]}" > "$work/migrations.log" 2>&1 || {
     exit 1
 }
 psql -X -v ON_ERROR_STOP=1 "${connection[@]}" -f seed.sql >/dev/null
-for fixture in test.sql test_intake.sql test_sourcing.sql test_quote_margin_inputs.sql test_fulfillment.sql test_agent_controls.sql test_agent_board.sql test_agent_sending.sql test_negotiation.sql test_mailbox.sql test_buyer_reply.sql test_supplier_finder.sql test_deal_terms.sql test_role_grants.sql; do
+for fixture in test.sql test_intake.sql test_sourcing.sql test_quote_margin_inputs.sql test_fulfillment.sql test_agent_controls.sql test_agent_board.sql test_agent_sending.sql test_negotiation.sql test_mailbox.sql test_buyer_reply.sql test_supplier_finder.sql test_deal_terms.sql test_supplier_replies.sql test_role_grants.sql; do
     printf 'Running %s\n' "$fixture"
     psql -X -v ON_ERROR_STOP=1 "${connection[@]}" -f "$fixture"
 done
