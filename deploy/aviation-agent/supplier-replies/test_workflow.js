@@ -38,6 +38,14 @@ assert.equal(mail.thread_id, 'thread-1');
 assert.ok(mail.text.endsWith('Regards,') && !mail.text.includes('8130-3'), 'quoted RFQ is cut');
 assert.equal(mail.failure, null);
 assert.equal(prepare({error: {message: 'not found'}}).failure, 'gmail message unavailable');
+const html = '<html><head><style>p{margin:0}</style></head><body><p>Hello,</p><p>We can quote this at $8695.00, ETA 60-90 days.'
+  + '</p><p>Regards,</p><div id="divRplyFwdMsg"><b>From:</b> Sales &lt;sales@example.test&gt;<br><b>Sent:</b> Saturday</div>'
+  + '<p>Required certificates: 8130-3</p></body></html>';
+const htmlOnly = prepare({threadId: 't', payload: {mimeType: 'multipart/related', headers: message.payload.headers, parts: [
+  {mimeType: 'text/html', body: {data: Buffer.from(html).toString('base64url')}},
+  {mimeType: 'image/png', body: {attachmentId: 'logo'}}]}});
+assert.equal(htmlOnly.text, 'Hello,\nWe can quote this at $8695.00, ETA 60-90 days.\nRegards,', 'HTML-only reply is read, quote cut');
+assert.equal(htmlOnly.failure, null);
 
 const check = (content, text = mail.text) => new Function('$json', '$', read('check_reply.js'))(
   {choices: [{finish_reason: 'stop', message: {content: JSON.stringify(content)}}]},
