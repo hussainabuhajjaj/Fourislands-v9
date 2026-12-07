@@ -52,7 +52,7 @@
                             <div class="col-md-4 kt-margin-b-20-tablet-and-mobile">
                                 <div class="kt-input-icon kt-input-icon--left">
                                     <input type="text" class="form-control"
-                                           placeholder="search" id="generalSearch">
+                                           placeholder="Search" id="generalSearch">
                                     <span class="kt-input-icon__icon kt-input-icon__icon--left">
 																<span><i class="la la-search"></i></span>
 															</span>
@@ -94,7 +94,7 @@
         window.columns = [
             {
                 field: 'city',
-                title: "city",
+                title: "City",
                 textAlign: "center",
                 template: function (data) {
                     return data.city ? data.city : '-';
@@ -102,7 +102,7 @@
             },
             {
                 field: 'address',
-                title: "address",
+                title: "Address",
                 textAlign: "center",
                 template: function (data) {
                     return data.address ? data.address : '-';
@@ -110,14 +110,14 @@
             },
             {
                 field: 'phone',
-                title: "phone",
+                title: "Phone",
                 textAlign: "center",
                 template: function (data) {
                     return data.phone ? data.phone : '-';
                 },
             },        {
                 field: 'email',
-                title: "email",
+                title: "Email",
                 textAlign: "center",
                 template: function (data) {
                     return data.email ? data.email : '-';

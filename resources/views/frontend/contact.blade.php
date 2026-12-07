@@ -24,7 +24,7 @@
         </div>
     </section>
 
-    <section class="py-16 sm:py-24 bg-white dark:bg-slate-950">
+    <section class="py-16 sm:py-24 bg-surface dark:bg-slate-950">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="text-center max-w-2xl mx-auto mb-12 sm:mb-16">
                 <span class="section-tag">@lang('translate.get_in_touch')</span>
@@ -35,8 +35,8 @@
             @if($branches && $branches->count() > 0)
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-10 max-w-4xl mx-auto">
                     @foreach($branches as $branch)
-                        <div class="card p-6 sm:p-8 text-center hover:border-sky-200 hover:shadow-md transition-all">
-                            <div class="w-12 h-12 flex items-center justify-center rounded-md bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300 text-lg mx-auto mb-4">
+                        <div class="card p-6 sm:p-8 text-center hover:border-gold-200 hover:shadow-md transition-all">
+                            <div class="w-12 h-12 flex items-center justify-center rounded-md bg-gold-50 text-gold-800 dark:bg-gold-400/10 dark:text-gold-400 text-lg mx-auto mb-4">
                                 <i class="fas fa-map-marker-alt"></i>
                             </div>
                             <h6 class="font-heading text-base mb-2 text-navy-950 dark:text-white">{{ $branch->city }}</h6>
@@ -49,21 +49,21 @@
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10 max-w-4xl mx-auto">
                 <div>
                     <div class="card p-6 sm:p-8">
-                        <div class="w-12 h-12 flex items-center justify-center rounded-md bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300 text-lg mb-4">
+                        <div class="w-12 h-12 flex items-center justify-center rounded-md bg-gold-50 text-gold-800 dark:bg-gold-400/10 dark:text-gold-400 text-lg mb-4">
                             <i class="fas fa-phone"></i>
                         </div>
                         <h6 class="font-heading text-base mb-2 text-navy-950 dark:text-white">@lang('translate.phone')</h6>
                         <p class="text-sm text-slate-600 dark:text-slate-300">{{ getSetting('phone') ?: '+965 123 456 789' }}</p>
                     </div>
                     <div class="card p-6 sm:p-8 mt-4">
-                        <div class="w-12 h-12 flex items-center justify-center rounded-md bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300 text-lg mb-4">
+                        <div class="w-12 h-12 flex items-center justify-center rounded-md bg-gold-50 text-gold-800 dark:bg-gold-400/10 dark:text-gold-400 text-lg mb-4">
                             <i class="fas fa-envelope"></i>
                         </div>
                         <h6 class="font-heading text-base mb-2 text-navy-950 dark:text-white">@lang('translate.email')</h6>
                         <p class="text-sm text-slate-600 dark:text-slate-300">{{ getSetting('email') ?: 'info@fourislands.com' }}</p>
                     </div>
                     <div class="card p-6 sm:p-8 mt-4">
-                        <div class="w-12 h-12 flex items-center justify-center rounded-md bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300 text-lg mb-4">
+                        <div class="w-12 h-12 flex items-center justify-center rounded-md bg-gold-50 text-gold-800 dark:bg-gold-400/10 dark:text-gold-400 text-lg mb-4">
                             <i class="fas fa-map-marker-alt"></i>
                         </div>
                         <h6 class="font-heading text-base mb-2 text-navy-950 dark:text-white">@lang('translate.address')</h6>
@@ -75,11 +75,11 @@
                         <form id="contactForm" method="post" action="{{ route('home.contacts.store') }}">
                             @csrf
                             <input type="hidden" name="_form_token" value="{{ encrypt(['time' => now()->timestamp, 'form' => 'contact']) }}">
-                            <div style="position:absolute;left:-99999px;opacity:0;height:0;overflow:hidden;pointer-events:none" aria-hidden="true">
+                            <div class="sr-only" aria-hidden="true">
                                 <label for="contact_company_website">Company website</label>
                                 <input id="contact_company_website" type="text" name="company_website" tabindex="-1" autocomplete="off">
                             </div>
-                            <div style="position:absolute;left:-99999px;opacity:0;height:0;overflow:hidden;pointer-events:none" aria-hidden="true">
+                            <div class="sr-only" aria-hidden="true">
                                 <label for="contact_fax_number">Fax number</label>
                                 <input id="contact_fax_number" type="text" name="fax_number" tabindex="-1" autocomplete="off">
                             </div>
@@ -114,7 +114,7 @@
         </div>
     </section>
 
-    <section class="pb-16 sm:pb-24 -mt-8 bg-white dark:bg-slate-950">
+    <section class="pb-16 sm:pb-24 -mt-8 bg-surface dark:bg-slate-950">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div id="bauen-contactMap" class="w-full h-[300px] sm:h-[400px] rounded-xl overflow-hidden"></div>
         </div>

@@ -1,0 +1,445 @@
+{
+  "name": "Aviation Mailbox Organizer",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Every 5 Minutes",
+      "id": "every-5-minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Search Inbox",
+      "id": "search-inbox",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=25&q=in%3Ainbox%20-label%3AFI-Sorted%20-label%3AIntake%20newer_than%3A14d",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2"
+      }
+    },
+    {
+      "name": "Split Messages",
+      "id": "split-messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return ($json.messages ?? []).map(message => ({json: {id: message.id}}));"
+      }
+    },
+    {
+      "name": "Get Message",
+      "id": "get-message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "url": "={{ 'https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent($json.id) + '?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=List-Unsubscribe' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2"
+      }
+    },
+    {
+      "name": "Read Headers",
+      "id": "read-headers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Gmail metadata -> the fields the deal matcher and labeller need.\nconst header = name => ($json.payload?.headers ?? []).find(h => h.name.toLowerCase() === name.toLowerCase())?.value ?? '';\nconst from = header('From');\nconst sender = (from.match(/<([^<>\\s]+@[^<>\\s]+)>/)?.[1] ?? from.match(/[^\\s<>\"]+@[^\\s<>\"]+/)?.[0] ?? '').toLowerCase();\nconst bulkCategories = ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_FORUMS', 'CATEGORY_UPDATES'];\nreturn {json: {\n  id: $json.id, thread: $json.threadId, sender, subject: header('Subject').slice(0, 500),\n  bulk: header('List-Unsubscribe') !== '' || ($json.labelIds ?? []).some(label => bulkCategories.includes(label)),\n}};\n"
+      }
+    },
+    {
+      "name": "Link to Deal",
+      "id": "link-to-deal",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM aviation.link_mailbox_message($1, $2, $3, $4)",
+        "options": {
+          "queryReplacement": "={{ [$json.id, $json.thread, $json.sender, $json.subject] }}"
+        }
+      }
+    },
+    {
+      "name": "Plan Labels",
+      "id": "plan-labels",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Labels by deal and party; unmatched bulk mail is archived. Nothing is ever deleted.\nconst mail = $('Read Headers').item.json;\nconst labels = ['FI-Sorted'];\nif ($json.deal_id) labels.push('FI-Deal-' + $json.deal_id);\nif ($json.kind === 'buyer') labels.push('FI-Buyer');\nif ($json.kind === 'supplier') labels.push('FI-Supplier');\nif ($json.needs_review) labels.push('FI-Needs-Review');\nconst archive = !$json.deal_id && $json.kind === 'other' && !$json.needs_review && mail.bulk;\nif (archive) labels.push('FI-Newsletter');\nreturn {json: {id: mail.id, labels, archive}};\n"
+      }
+    },
+    {
+      "name": "Existing Labels",
+      "id": "existing-labels",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/labels",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2"
+      },
+      "executeOnce": true
+    },
+    {
+      "name": "Missing Labels",
+      "id": "missing-labels",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// One item per label that does not exist yet; an empty item keeps the flow going when none are missing.\nconst existing = new Set(($('Existing Labels').first().json.labels ?? []).map(label => label.name));\nconst needed = [...new Set($('Plan Labels').all().flatMap(item => item.json.labels))];\nconst missing = needed.filter(name => !existing.has(name));\nreturn missing.length ? missing.map(name => ({json: {name}})) : [{json: {name: null}}];\n"
+      }
+    },
+    {
+      "name": "Create Label",
+      "id": "create-label",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/labels",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $json.name, labelListVisibility: 'labelShow', messageListVisibility: 'show' }) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Labels After Create",
+      "id": "labels-after-create",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/labels",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2"
+      },
+      "executeOnce": true
+    },
+    {
+      "name": "Build Modifications",
+      "id": "build-modifications",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Turn label names into Gmail label ids, one modify request per message.\nconst ids = new Map(($('Labels After Create').first().json.labels ?? []).map(label => [label.name, label.id]));\nreturn $('Plan Labels').all().map(({json: plan}) => {\n  const unknown = plan.labels.filter(name => !ids.has(name));\n  if (unknown.length) throw new Error('Missing Gmail labels ' + unknown.join(', '));\n  return {json: {id: plan.id, body: {addLabelIds: plan.labels.map(name => ids.get(name)), removeLabelIds: plan.archive ? ['INBOX'] : []}}};\n});\n"
+      }
+    },
+    {
+      "name": "Modify Message",
+      "id": "modify-message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "url": "={{ 'https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent($json.id) + '/modify' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}"
+      }
+    },
+    {
+      "name": "Read Agent Control",
+      "id": "read-agent-control",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        160
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT mode, reviewer_email FROM aviation.agent_control()"
+      }
+    },
+    {
+      "name": "Agents Allowed",
+      "id": "agents-allowed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        250,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ [\"draft\", \"send\"].includes($json.mode) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Restore Trigger Input",
+      "id": "restore-trigger-input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $(\"Every 5 Minutes\").all();"
+      }
+    }
+  ],
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Read Agent Control",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Inbox": {
+      "main": [
+        [
+          {
+            "node": "Split Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Messages": {
+      "main": [
+        [
+          {
+            "node": "Get Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Message": {
+      "main": [
+        [
+          {
+            "node": "Read Headers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Headers": {
+      "main": [
+        [
+          {
+            "node": "Link to Deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Link to Deal": {
+      "main": [
+        [
+          {
+            "node": "Plan Labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Labels": {
+      "main": [
+        [
+          {
+            "node": "Existing Labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Existing Labels": {
+      "main": [
+        [
+          {
+            "node": "Missing Labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Missing Labels": {
+      "main": [
+        [
+          {
+            "node": "Create Label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Label": {
+      "main": [
+        [
+          {
+            "node": "Labels After Create",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Labels After Create": {
+      "main": [
+        [
+          {
+            "node": "Build Modifications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Modifications": {
+      "main": [
+        [
+          {
+            "node": "Modify Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Agent Control": {
+      "main": [
+        [
+          {
+            "node": "Agents Allowed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agents Allowed": {
+      "main": [
+        [
+          {
+            "node": "Restore Trigger Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Trigger Input": {
+      "main": [
+        [
+          {
+            "node": "Search Inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}

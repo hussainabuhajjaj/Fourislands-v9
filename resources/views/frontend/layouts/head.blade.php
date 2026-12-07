@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<html {{ app()->getLocale() == 'ar' ? 'dir="rtl" lang="ar"' : 'lang="en"' }}>
+<html lang="{{ app()->getLocale() }}" @if(app()->getLocale() === 'ar') dir="rtl" @endif>
 <head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>@hasSection('page_title') @yield('page_title') | @endif @lang('translate.fourislands') - @lang('translate.prof')</title>
     <meta name="description" content="@hasSection('meta_desc') @yield('meta_desc') @else @lang('translate.meta_desc') @endif">
+    <meta name="color-scheme" content="light dark">
 
     <meta property="og:title" content="@hasSection('page_title') @yield('page_title') | @endif @lang('translate.fourislands') - @lang('translate.prof')">
     <meta property="og:description" content="@hasSection('meta_desc') @yield('meta_desc') @else @lang('translate.meta_desc') @endif">
@@ -110,20 +111,27 @@
 
     <script>
         (function() {
-            var theme = localStorage.getItem('theme');
-            if (!theme) theme = 'light';
+            var stored = localStorage.getItem('theme');
+            var theme = stored || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
             if (theme === 'dark') document.documentElement.classList.add('dark');
+            if ('IntersectionObserver' in window && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+                document.documentElement.classList.add('js-reveal');
+            }
         })();
     </script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    @if(app()->getLocale() === 'ar')
+        <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800;900&display=swap" rel="stylesheet">
+    @else
+        <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    @endif
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.13.0/css/all.min.css" rel="stylesheet">
 
     <link rel="shortcut icon" href="{{ asset('NewFront/img/favicon.png') }}">
     <link rel="stylesheet" href="{{ asset('NewFront/css/plugins.css') }}">
-    <link rel="stylesheet" href="{{ mix('css/app.css') }}">
+    <link rel="stylesheet" href="{{ mix('css/app.css') }}?v={{ filemtime(public_path('css/app.css')) }}">
 
     @stack('front_css')
 

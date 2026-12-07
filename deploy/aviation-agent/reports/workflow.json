@@ -1,0 +1,182 @@
+{
+  "name": "Aviation Agent Reports",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Every 15 Minutes",
+      "id": "every-15-minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Claim Reports",
+      "id": "claim-reports",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM aviation.claim_agent_reports()"
+      }
+    },
+    {
+      "name": "Build Report Email",
+      "id": "build-report-email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// The report email: plain text from aviation.agent_report(), sent only to the operator's reviewer address.\nconst {period, period_end: periodEnd, recipient, report} = $json;\nconst r = typeof report === 'string' ? JSON.parse(report) : report;\nconst day = value => String(value ?? '').slice(0, 16).replace('T', ' ');\nconst words = value => String(value).replace(/[_:]/g, ' ').replace(/^\\w/, c => c.toUpperCase());\nconst pairs = object => Object.entries(object ?? {}).map(([key, value]) => `${words(key)}: ${value}`).join(', ') || 'none';\nconst money = rows => rows.length ? rows.map(m => `${m.count} (${m.currency} ${Number(m.value).toFixed(2)}, margin ${m.currency} ${Number(m.margin).toFixed(2)})`).join('; ') : 'none';\nconst title = {day: 'Daily', week: 'Weekly', month: 'Monthly'}[period] + ' agent report';\nconst lines = [\n  `${title}: ${day(r.from)} to ${day(r.to)} UTC`, '',\n  'DEALS',\n  `New: ${r.deals.new.length}. Won (PO received): ${r.deals.won}. Lost or cancelled: ${r.deals.lost}.`,\n  ...r.deals.new.map(d => `  #${d.id} ${d.part} for ${d.buyer} (${words(d.status)})`),\n  `Moved to: ${pairs(r.deals.status_changes)}`,\n  `Open now: ${pairs(r.deals.open_by_status)}`,\n  `No activity for 3 days: ${r.deals.stuck.length ? r.deals.stuck.map(d => `#${d.id} ${d.part} (${words(d.status)})`).join(', ') : 'none'}`, '',\n  'SUPPLIERS AND RFQS',\n  `RFQs sent: ${r.suppliers.rfqs_sent} (answered ${r.suppliers.rfqs_answered}). Declined: ${r.suppliers.declined}. `\n    + `Suggested: ${r.suppliers.suggested}. No reply after 3 days: ${r.suppliers.no_reply_3_days}.`,\n  ...r.suppliers.offers.map(o => `  Deal #${o.deal_id}: ${o.supplier}, ${o.price === null ? 'no price' : `${o.currency} ${Number(o.price).toFixed(2)}`}`\n    + `${o.condition ? ', ' + o.condition : ''}${o.lead_time_days === null ? '' : `, ${o.lead_time_days} days`}`), '',\n  'MONEY',\n  `Quotes sent: ${money(r.money.quotes_sent)}`,\n  `Orders won: ${money(r.money.orders_won)}`,\n  `Supplier POs still in draft: ${r.money.open_supplier_purchases}`, '',\n  'AGENTS',\n  `Drafts made: ${pairs(r.agents.drafts_made)}. Messages sent: ${r.agents.messages_sent}. Waiting for you: ${r.agents.pending_approvals}.`,\n  `Actions: ${pairs(r.agents.actions)}`,\n  `Errors and items needing review: ${r.agents.problem_count}`,\n  ...r.agents.problems.map(p => `  ${day(p.occurred_at)} ${words(p.action)} (${p.actor}${p.deal_id ? ', deal #' + p.deal_id : ''})${p.note ? ': ' + p.note : ''}`),\n];\nconst body = lines.join('\\n');\nconst address = String(recipient ?? '').trim();\nif (!/^[^\\s<>@,;:\"]+@[^\\s<>@,;:\"]+[.][A-Za-z]{2,}$/.test(address)) {\n  return {json: {period, period_end: periodEnd, message: null, body}};\n}\nconst raw = [\n  'To: ' + address,\n  'Subject: =?UTF-8?B?' + Buffer.from(`${title} ${day(r.to).slice(0, 10)}`).toString('base64') + '?=',\n  'MIME-Version: 1.0',\n  'Content-Type: text/plain; charset=UTF-8',\n  'Content-Transfer-Encoding: base64',\n  '',\n  Buffer.from(body).toString('base64'),\n].join('\\r\\n');\nreturn {json: {period, period_end: periodEnd, message: {raw: Buffer.from(raw).toString('base64url')}, body}};\n"
+      }
+    },
+    {
+      "name": "Send Report",
+      "id": "send-report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.message) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Record Report",
+      "id": "record-report",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.record_agent_report($1, $2::timestamptz, $3, $4) AS recorded",
+        "options": {
+          "queryReplacement": "={{ [$('Build Report Email').item.json.period, $('Build Report Email').item.json.period_end, $json.id ?? null, $json.error?.message ?? ($json.id ? null : 'not sent')] }}"
+        }
+      }
+    },
+    {
+      "name": "On Workflow Error",
+      "id": "on-workflow-error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "name": "Record Error",
+      "id": "record-error",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.record_agent_error($1, $2, $3, $4) AS id",
+        "options": {
+          "queryReplacement": "={{ [$json.workflow?.name ?? null, $json.execution?.lastNodeExecuted ?? null, $json.execution?.error?.message ?? null, $json.execution?.id == null ? null : String($json.execution.id)] }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Claim Reports",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Reports": {
+      "main": [
+        [
+          {
+            "node": "Build Report Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report Email": {
+      "main": [
+        [
+          {
+            "node": "Send Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Report": {
+      "main": [
+        [
+          {
+            "node": "Record Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On Workflow Error": {
+      "main": [
+        [
+          {
+            "node": "Record Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}

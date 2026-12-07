@@ -1,6 +1,6 @@
 @php($isRtl = app()->getLocale() === 'ar')
 
-<div id="scrollTop" class="fixed {{ $isRtl ? 'left-4 sm:left-8' : 'right-4 sm:right-8' }} bottom-4 sm:bottom-8 w-11 h-11 rounded-full bg-white dark:bg-navy-800 shadow-lg z-[9999] flex items-center justify-center opacity-0 invisible translate-y-3 transition-all duration-300 cursor-pointer hover:-translate-y-1 hover:shadow-xl hover:bg-gold-500">
+<div id="scrollTop" class="fixed end-4 sm:end-8 bottom-4 sm:bottom-8 w-11 h-11 rounded-full bg-surface dark:bg-navy-800 shadow-lg z-[9999] flex items-center justify-center opacity-0 invisible translate-y-3 transition-all duration-300 cursor-pointer hover:-translate-y-1 hover:shadow-xl hover:bg-gold-500">
     <i class="fas fa-arrow-up text-navy-900 dark:text-white text-sm"></i>
 </div>
 
@@ -11,7 +11,7 @@
 <nav id="navbar" class="fixed inset-x-0 top-0 z-[9990]">
     <div class="mx-auto max-w-7xl px-4 pt-4 sm:px-6 lg:px-8">
         <div class="nav-shell relative flex h-[64px] items-center justify-center rounded-lg px-4 lg:h-[72px] lg:px-5">
-            <div class="nav-brand-slot hidden max-w-[28%] sm:block {{ $isRtl ? 'nav-brand-slot-rtl text-right' : 'nav-brand-slot-ltr text-left' }}">
+            <div class="nav-brand-slot hidden max-w-[28%] sm:block {{ $isRtl ? 'nav-brand-slot-rtl' : 'nav-brand-slot-ltr' }} text-start">
                 <a class="inline-flex items-center gap-3 no-underline {{ $isRtl ? 'flex-row-reverse' : '' }}" href="{{ route('home.home') }}" aria-label="@lang('translate.home')">
                     <img id="navLogo" class="h-8 w-auto shrink-0 lg:h-10" src="{{ asset('logo.png') }}" alt="Four Islands">
                     <span class="hidden min-w-0 leading-tight sm:block">
@@ -49,7 +49,7 @@
                 </a>
             </div>
 
-            <button id="mobileToggle" class="mobile-toggle {{ $isRtl ? 'mobile-toggle-rtl' : 'mobile-toggle-ltr' }} lg:hidden" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="mobileMenu">
+            <button id="mobileToggle" class="mobile-toggle {{ $isRtl ? 'mobile-toggle-rtl' : 'mobile-toggle-ltr' }} lg:hidden" type="button" aria-label="@lang('translate.open_menu')" aria-expanded="false" aria-controls="mobileMenu">
                 <span class="mobile-toggle-line"></span>
                 <span class="mobile-toggle-line"></span>
                 <span class="mobile-toggle-line"></span>
@@ -57,8 +57,11 @@
         </div>
     </div>
 
-    <div id="mobileMenu" class="fixed inset-0 z-40 hidden lg:hidden">
-        <div class="flex min-h-full flex-col items-center justify-center gap-6 px-6 text-center">
+    <div id="mobileMenu" class="fixed inset-0 z-40 hidden lg:hidden" role="dialog" aria-modal="true" aria-label="@lang('translate.navigation_menu')">
+        <button id="mobileClose" class="mobile-close" type="button" aria-label="@lang('translate.close_menu')">
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+        <div class="mobile-menu-panel flex min-h-full flex-col items-center justify-center gap-6 overflow-y-auto px-6 py-24 text-center" data-menu-backdrop>
             <a class="mobile-link" href="{{ route('home.home') }}">@lang('translate.home')</a>
             <a class="mobile-link" href="{{ route('home.home') }}/about">@lang('translate.about')</a>
             <a class="mobile-link" href="{{ route('home.services.index') }}">@lang('translate.services')</a>

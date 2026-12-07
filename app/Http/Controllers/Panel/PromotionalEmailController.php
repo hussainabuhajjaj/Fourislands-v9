@@ -28,49 +28,6 @@ class PromotionalEmailController extends Controller
         $data['users'] = User::all();
         return view('panel.promotional-email.create', $data);
     }
-//    public function validateRecipient()
-//    {
-//        return collect($this->recipients)->map(function ($recipient) {
-//            return filter_var(trim($recipient), FILTER_VALIDATE_EMAIL);
-//        })->filter()->values()->toArray();
-//    }
-//    public function store(SendPromotionalEmailRequest $request): JsonResponse
-//    {
-//        $validatedData = $request->validated();
-//        $validatedRecipients = $request->validatedRecipients();
-//
-//        $attachments = [];
-//        if ($request->hasFile('attachments')) {
-//            foreach ($request->file('attachments') as $attachment) {
-//                $path = $attachment->store('public');
-//                $attachments[] = [
-//                    'name' => $attachment->getClientOriginalName(),
-//                    'path' => $path,
-//                    'type' => $attachment->getClientMimeType(),
-//                ];
-//            }
-//        }
-//
-//        $promotionalEmail = PromotionalEmail::create([
-//            'subject' => $validatedData['subject'],
-//            'message' => $validatedData['message'],
-//            'recipients' => json_encode($validatedRecipients),
-//            'attachments' => $attachments ? json_encode($attachments) : null,
-//            'status' => PromotionalEmail::STATUS_SENT,
-//            'total_recipients' => count($validatedRecipients),
-//        ]);
-//
-//
-//        foreach ($validatedRecipients as $recipient) {
-//            if (isset($validatedData['subject']) && isset($validatedData['message'])) {
-//                Mail::to($recipient)->send(new PromotionalEmailMessage($validatedData, $recipient));
-//            } else {
-//                // Handle the case where $validatedData is missing required keys
-//            }
-//        }
-//
-//        return response()->json(['message' => __('front.Success')], StatusCodes::OK);
-//    }
 
     public function store(SendPromotionalEmailRequest $request)
     {
@@ -100,18 +57,29 @@ class PromotionalEmailController extends Controller
             'message' => $request->message,
             'recipients' => json_encode($validatedRecipients),
             'attachments' => $attachments ? json_encode($attachments) : null,
-            'status' => PromotionalEmail::STATUS_SENT,
+            'status' => PromotionalEmail::STATUS_PENDING,
             'total_recipients' => count($validatedRecipients),
         ]);
 
+        // shortcut: sends inside the request (QUEUE_CONNECTION=sync); move to Mail::queue() once a worker runs.
+        $failed = [];
         foreach ($validatedRecipients as $recipient) {
-            Mail::to($recipient)->send(new PromotionalEmailMessage([
-                'subject' => $request->subject,
-                'message' => $request->message,
-                'attachments' => $attachments,
-            ], $recipient));
+            try {
+                Mail::to($recipient)->send(new PromotionalEmailMessage([
+                    'subject' => $request->subject,
+                    'message' => $request->message,
+                    'attachments' => $attachments,
+                ], $recipient));
+            } catch (\Throwable $e) {
+                report($e);
+                $failed[] = $recipient;
+            }
         }
 
+        if ($failed !== []) {
+            return $this->response_api(false, __('Failed to send to: :emails', ['emails' => implode(', ', $failed)]), StatusCodes::INTERNAL_ERROR);
+        }
+        $promotionalEmail->update(['status' => PromotionalEmail::STATUS_SENT, 'sent_at' => now()]);
 
         return $this->response_api(true, __('front.Success'), StatusCodes::OK);
     }

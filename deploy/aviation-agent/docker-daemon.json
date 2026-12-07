@@ -1,0 +1,10 @@
+{
+    "hosts": ["unix:///run/fourislands-docker/docker.sock"],
+    "group": "root",
+    "data-root": "/var/lib/fourislands-docker",
+    "exec-root": "/run/fourislands-docker/exec",
+    "pidfile": "/run/fourislands-docker/docker.pid",
+    "bridge": "none",
+    "userland-proxy-path": "/opt/fourislands-aviation/docker/bin/docker-proxy",
+    "ip-forward-no-drop": true
+}

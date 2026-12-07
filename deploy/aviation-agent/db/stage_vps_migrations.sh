@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Emit a self-contained script for the already deployed aviation stack.
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+
+phase=${1:?Specify sourcing, quote, supplier-shortlist, supplier-purchase, supplier-rfq, or marketplace-panel}
+case "$phase" in
+    sourcing)
+        prerequisite=003_intake.sql
+        migrations=(004_sourcing.sql 005_sourcing_operations.sql)
+        ;;
+    quote)
+        prerequisite=005_sourcing_operations.sql
+        migrations=(006_quote_exchange_rates.sql 007_quote_margin_inputs.sql
+            008_quote_versions.sql 009_quote_request_lookup.sql 010_quote_export_tracking.sql
+            011_quote_client_mapping.sql 012_verified_purchase_orders.sql 013_supplier_quote_intake.sql)
+        ;;
+    supplier-shortlist)
+        prerequisite=013_supplier_quote_intake.sql
+        migrations=(014_reviewed_supplier_shortlist.sql)
+        ;;
+    supplier-purchase)
+        prerequisite=014_reviewed_supplier_shortlist.sql
+        migrations=(015_supplier_purchase_export.sql)
+        ;;
+    supplier-rfq)
+        prerequisite=015_supplier_purchase_export.sql
+        migrations=(016_supplier_rfq_export.sql)
+        ;;
+    marketplace-panel)
+        prerequisite=016_supplier_rfq_export.sql
+        migrations=(017_marketplace_deal_panel.sql)
+        ;;
+    panel-shortlist)
+        prerequisite=017_marketplace_deal_panel.sql
+        migrations=(018_panel_supplier_shortlist.sql)
+        ;;
+    panel-rfq)
+        prerequisite=018_panel_supplier_shortlist.sql
+        migrations=(019_panel_rfq_export.sql)
+        ;;
+    panel-sourcing-records)
+        prerequisite=019_panel_rfq_export.sql
+        migrations=(020_panel_sourcing_records.sql)
+        ;;
+    panel-buyer-quotes)
+        prerequisite=020_panel_sourcing_records.sql
+        migrations=(021_panel_buyer_quotes.sql)
+        ;;
+    panel-documents)
+        prerequisite=021_panel_buyer_quotes.sql
+        migrations=(022_panel_deal_documents.sql)
+        ;;
+    shipping-readiness)
+        prerequisite=022_panel_deal_documents.sql
+        migrations=(023_shipping_readiness.sql)
+        ;;
+    agent-controls)
+        prerequisite=023_shipping_readiness.sql
+        migrations=(024_agent_controls.sql)
+        ;;
+    agent-board)
+        prerequisite=024_agent_controls.sql
+        migrations=(025_agent_board.sql)
+        ;;
+    agent-sending)
+        prerequisite=025_agent_board.sql
+        migrations=(026_agent_sending.sql)
+        ;;
+    rfq-sent)
+        prerequisite=026_agent_sending.sql
+        migrations=(027_rfq_sent_on_send.sql)
+        ;;
+    negotiation)
+        prerequisite=027_rfq_sent_on_send.sql
+        migrations=(028_negotiation.sql)
+        ;;
+    mailbox-agent)
+        prerequisite=028_negotiation.sql
+        migrations=(029_mailbox_agent.sql)
+        ;;
+    buyer-replies)
+        prerequisite=029_mailbox_agent.sql
+        migrations=(030_buyer_reply_negotiation.sql)
+        ;;
+    agent-grants)
+        prerequisite=030_buyer_reply_negotiation.sql
+        migrations=(031_intake_role_grants.sql)
+        ;;
+    supplier-finder)
+        prerequisite=031_intake_role_grants.sql
+        migrations=(032_supplier_finder.sql)
+        ;;
+    supplier-search-note)
+        prerequisite=032_supplier_finder.sql
+        migrations=(033_supplier_search_note.sql)
+        ;;
+    deal-terms)
+        prerequisite=033_supplier_search_note.sql
+        migrations=(034_deal_terms_and_rfq_autostart.sql)
+        ;;
+    rfq-signature)
+        prerequisite=034_deal_terms_and_rfq_autostart.sql
+        migrations=(035_rfq_signature.sql)
+        ;;
+    supplier-replies)
+        prerequisite=035_rfq_signature.sql
+        migrations=(036_supplier_reply_reader.sql)
+        ;;
+    supplier-colleagues)
+        prerequisite=036_supplier_reply_reader.sql
+        migrations=(037_supplier_colleague_mail.sql)
+        ;;
+    relink-other-mail)
+        prerequisite=037_supplier_colleague_mail.sql
+        migrations=(038_relink_other_mail.sql)
+        ;;
+    supplier-follow-up)
+        prerequisite=038_relink_other_mail.sql
+        migrations=(039_supplier_follow_up.sql)
+        ;;
+    buyer-context)
+        prerequisite=039_supplier_follow_up.sql
+        migrations=(040_buyer_context.sql)
+        ;;
+    reports)
+        prerequisite=040_buyer_context.sql
+        migrations=(041_add_suppliers_after_rfq.sql 042_agent_reports.sql)
+        ;;
+    *)
+        printf 'Unknown deployment phase: %s\n' "$phase" >&2
+        exit 2
+        ;;
+esac
+
+printf 'migration_phase=%s\n' "$phase"
+cat <<'REMOTE'
+set -euo pipefail
+umask 077
+test "$(id -u)" = 0
+cd /opt/fourislands-aviation
+backup_dir=/var/backups/fourislands-aviation
+install -d -m 0700 -- "$backup_dir"
+backup=$(mktemp "$backup_dir/pre-$migration_phase.XXXXXX.dump")
+compose=(bash ./docker-command.sh compose)
+"${compose[@]}" exec -T postgres sh -ec 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$backup"
+"${compose[@]}" exec -T postgres pg_restore --list < "$backup" >/dev/null
+printf 'Verified pre-migration database backup: %s\n' "$backup"
+REMOTE
+
+cat <<'REMOTE'
+"${compose[@]}" exec -T postgres sh -ec 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'FOURISLANDS_SQL'
+BEGIN;
+SELECT pg_advisory_xact_lock(735920, 2);
+REMOTE
+printf "DO \$check\$ BEGIN IF NOT EXISTS (SELECT FROM aviation_migrations.applied WHERE version = '%s') THEN RAISE EXCEPTION 'Required migration is missing: %s'; END IF; END \$check\$;\n" "$prerequisite" "$prerequisite"
+
+for name in "${migrations[@]}"; do
+    printf "SELECT NOT EXISTS (SELECT FROM aviation_migrations.applied WHERE version = '%s') AS pending \\gset\n" "$name"
+    printf '%s\n' '\if :pending'
+    cat -- "$source_dir/db/migrations/$name"
+    printf "\nINSERT INTO aviation_migrations.applied (version) VALUES ('%s');\n" "$name"
+    printf '%s\n' '\endif'
+done
+
+printf 'COMMIT;\nSELECT version FROM aviation_migrations.applied WHERE version IN ('
+separator=''
+for name in "${migrations[@]}"; do
+    printf "%s'%s'" "$separator" "$name"
+    separator=', '
+done
+printf ') ORDER BY version;\nFOURISLANDS_SQL\n'

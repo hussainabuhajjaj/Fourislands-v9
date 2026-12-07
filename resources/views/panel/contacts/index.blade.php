@@ -75,12 +75,12 @@
         window.columns = [
              {
                 field: 'name',
-                title: "name",
+                title: "Name",
                 'class':"text-center",
                 textAlign : "center",
             },{
                 field: 'email',
-                title: "email",
+                title: "Email",
                 'class':"text-center",
                 textAlign : "center",
             },{

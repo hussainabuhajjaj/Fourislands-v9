@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Fourislands n8n and PostgreSQL health
+After=fourislands-docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/fourislands-aviation
+EnvironmentFile=/opt/fourislands-aviation/.env
+ExecStart=/usr/bin/bash /opt/fourislands-aviation/healthcheck.sh --notify
+TimeoutStartSec=60s

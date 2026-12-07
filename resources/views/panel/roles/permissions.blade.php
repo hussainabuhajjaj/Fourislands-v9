@@ -13,6 +13,7 @@
         'manage_pages' => __('Site Pages'),
         'manage_faqs' => __('FAQ'),
         'add_roles' => __('Permissions'),
+        'manage_aviation_deals' => __('Aviation Deals'),
         'businesses' => __('Businesses'),
         'cities' => __('Cities'),
         'countries' => __('Countries'),
@@ -69,7 +70,7 @@
             <div class="row">
                 @foreach($group['permissions'] as $perm)
                     @php
-                        $label = $perm->name;
+                        $label = $perm->name === 'manage_aviation_deals' ? $actionLabels['manage'] : $perm->name;
                         if (preg_match('/^(show|add|edit|delete)_/', $perm->name, $m)) {
                             $label = $actionLabels[$m[1]] ?? $perm->name;
                         }

@@ -16,3 +16,6 @@ yarn-error.log
 .env
 
 .DS_Store
+
+__pycache__/
+/deploy-out/

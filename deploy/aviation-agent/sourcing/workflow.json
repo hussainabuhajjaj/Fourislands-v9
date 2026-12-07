@@ -1,0 +1,285 @@
+{
+  "name": "Aviation Supplier RFQ Drafts",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Sourcing Request",
+      "id": "sourcing-request",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "name": "Claim Supplier RFQs",
+      "id": "claim-supplier-rfqs",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        250,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM aviation.prepare_supplier_rfqs($1::bigint, 5, 'USD', $2::bigint[])",
+        "options": {
+          "queryReplacement": "={{ [$json.deal_id, $json.approved_supplier_ids === undefined ? null : '{' + $json.approved_supplier_ids.map(id => { if (!/^[1-9][0-9]*$/.test(String(id))) throw new Error('Invalid supplier ID'); return String(id); }).join(',') + '}'] }}"
+        }
+      }
+    },
+    {
+      "name": "Build Supplier Draft",
+      "id": "build-supplier-draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const { supplier_email, subject, message } = $json;\nif (!/^[^\\s<>@,;:\"]+@[^\\s<>@,;:\"]+[.][A-Za-z]{2,}$/.test(supplier_email)) {\n  throw new Error('Invalid supplier address on RFQ ' + $json.rfq_id);\n}\nconst encodedSubject = Buffer.from(subject).toString('base64');\nconst raw = [\n  'To: ' + supplier_email,\n  'Subject: =?UTF-8?B?' + encodedSubject + '?=',\n  'MIME-Version: 1.0',\n  'Content-Type: text/plain; charset=UTF-8',\n  'Content-Transfer-Encoding: base64',\n  '',\n  Buffer.from(message).toString('base64'),\n].join('\\r\\n');\nreturn { json: { message: { raw: Buffer.from(raw).toString('base64url') } } };"
+      }
+    },
+    {
+      "name": "Create Supplier Gmail Draft",
+      "id": "create-supplier-gmail-draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        750,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      }
+    },
+    {
+      "name": "Record Supplier Gmail Draft",
+      "id": "record-supplier-gmail-draft",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1000,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.record_supplier_draft($1::bigint, $2) AS rfq_id",
+        "options": {
+          "queryReplacement": "={{ [$('Claim Supplier RFQs').item.json.rfq_id, $json.id] }}"
+        }
+      }
+    },
+    {
+      "name": "Read Agent Control",
+      "id": "read-agent-control",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        160
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT mode, reviewer_email FROM aviation.agent_control()"
+      }
+    },
+    {
+      "name": "Agents Allowed",
+      "id": "agents-allowed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        250,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ [\"draft\", \"send\"].includes($json.mode) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Restore Trigger Input",
+      "id": "restore-trigger-input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $(\"Sourcing Request\").all();"
+      }
+    },
+    {
+      "name": "Every 5 Minutes",
+      "id": "every-5-minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -250,
+        -160
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Approved Without Draft",
+      "id": "approved-without-draft",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        -160
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT deal_id, approved_supplier_ids FROM aviation.approved_rfqs_awaiting_draft(10)"
+      }
+    }
+  ],
+  "connections": {
+    "Sourcing Request": {
+      "main": [
+        [
+          {
+            "node": "Read Agent Control",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Supplier RFQs": {
+      "main": [
+        [
+          {
+            "node": "Build Supplier Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Supplier Draft": {
+      "main": [
+        [
+          {
+            "node": "Create Supplier Gmail Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Supplier Gmail Draft": {
+      "main": [
+        [
+          {
+            "node": "Record Supplier Gmail Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Agent Control": {
+      "main": [
+        [
+          {
+            "node": "Agents Allowed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agents Allowed": {
+      "main": [
+        [
+          {
+            "node": "Restore Trigger Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Trigger Input": {
+      "main": [
+        [
+          {
+            "node": "Claim Supplier RFQs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Approved Without Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved Without Draft": {
+      "main": [
+        [
+          {
+            "node": "Claim Supplier RFQs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}

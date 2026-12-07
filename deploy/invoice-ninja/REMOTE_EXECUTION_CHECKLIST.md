@@ -13,12 +13,15 @@ Use this checklist when the cPanel/FTP credentials are available.
 Preferred FTP upload files:
 
 ```text
-invoiceninja-v5.13.26.tar
+fourislands-invoiceninja-v5.13.54-rfq.tar.gz
 cpanel-preflight.php
 env.cpanel.example
 deploy-manifest.json
 CPANEL_DEPLOYMENT.md
+RELEASE_NOTES.md
 ```
+
+Do not upload `invoiceninja-v5.13.54.tar` by itself — it is the stock upstream archive and contains no RFQ code or custom UI.
 
 If `lftp` is available locally, copy `ftp-upload-template.lftp` to a private scratch file, fill in credentials, and run:
 
@@ -28,16 +31,30 @@ lftp -f /private/path/invoice-ninja-upload.lftp
 
 Do not save the credential-filled file in the repository.
 
-## 3. Extract
+## 3. Verify checksum and extract
 
-Use cPanel File Manager extraction or terminal:
+On the server:
 
 ```bash
-cd /home/USER/invoiceninja
-tar -xf invoiceninja-v5.13.26.tar
+sha256sum fourislands-invoiceninja-v5.13.54-rfq.tar.gz
+tar -xzf fourislands-invoiceninja-v5.13.54-rfq.tar.gz
+```
+
+Expected SHA-256:
+
+```text
+b3afc024b54dc1110a343916b59965f41d1f7431daaa5c3c61c2d7f2657bd79e
 ```
 
 If the archive extracts into the current directory, continue. If it extracts into a nested directory, move the contents so `artisan`, `public/`, `storage/`, and `vendor/` are directly under the app root.
+
+The archive already includes the compiled RFQ UI. Confirm before proceeding:
+
+```bash
+test -f public/react/Rfqs-Dbn6rBab.js && echo "RFQ UI OK"
+grep -q 'react/index-' resources/views/react/index.blade.php && echo "Blade entry OK"
+php artisan route:list --path=rfq | tail -3
+```
 
 ## 4. Preflight
 
@@ -96,6 +113,8 @@ php artisan db:seed --force
 php artisan optimize
 ```
 
+The migration `2026_11_20_000000_remap_rfq_activity_type_ids.php` remaps RFQ activity ids `141–150` → `171–180`. Do not skip `migrate --force`.
+
 Without terminal, use the browser installer and complete database, mail, and first admin user setup.
 
 ## 8. Cron
@@ -110,12 +129,20 @@ Add these in cPanel Cron Jobs after replacing paths:
 ## 9. Functional Verification
 
 - Login works over HTTPS.
-- Dashboard loads without asset errors.
+- Dashboard loads without asset errors (no `/react/*` 404s in the network tab).
 - Test email sends successfully.
 - Test client can be created.
-- Draft invoice can be created.
-- Invoice PDF can be generated/downloaded.
+- Draft invoice can be created and its PDF downloaded.
+- RFQ list loads; a new draft RFQ gets an automatic RFQ number.
+- RFQ Comparison, Documents, Activities, History, and Email History tabs load.
+- RFQ PDF generates and RFQ email records appear in Email History.
+- Settings → Generated Numbers → RFQ is available.
+- An RFQ schedule related entity links to `/rfqs/:id/edit`.
 - Queue cron processes queued email within five minutes.
 - Scheduler cron has no errors.
 - `storage/logs/laravel.log` has no fresh fatal errors.
 - Any `cpanel-preflight.php` copies are deleted.
+
+## 10. Rollback reference
+
+Previous deployment: backend `v5.13.26` / UI `25.06.2026.1` (git tag `fourislands-rfq-5.13.26`, UI branch `fourislands/rfq-25.06` at `550b0de`). No rollback archive is currently retained locally; restore from hosting backup if needed.

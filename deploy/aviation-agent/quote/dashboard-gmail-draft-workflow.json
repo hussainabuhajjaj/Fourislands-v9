@@ -1,0 +1,188 @@
+{
+  "name": "Aviation Dashboard Buyer Quote Gmail Draft",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Dashboard Draft Request",
+      "id": "dashboard-draft-request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "aviation-buyer-quote-draft",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "aviation-buyer-quote-draft"
+    },
+    {
+      "name": "Prepare Invoice Ninja Draft",
+      "id": "prepare-invoice-ninja-draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://fourislands.net/api/aviation/quotes/' + encodeURIComponent($json.quote_id) + '/export' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Require New Gmail Payload",
+      "id": "require-new-gmail-payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item => item.json.gmail?.message?.raw);"
+      }
+    },
+    {
+      "name": "Create Quote Gmail Draft",
+      "id": "create-quote-gmail-draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.gmail) }}"
+      }
+    },
+    {
+      "name": "Record Quote Gmail Draft",
+      "id": "record-quote-gmail-draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://fourislands.net/api/aviation/quotes/' + encodeURIComponent($('Prepare Invoice Ninja Draft').item.json.quote_id) + '/gmail-draft' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ gmail_draft_id: $json.id }) }}"
+      }
+    },
+    {
+      "name": "Validate Dashboard Quote",
+      "id": "validate-dashboard-quote",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const id = $json.body?.quote_id;\nif (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid buyer quote reference');\nreturn [{ json: { quote_id: id } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Prepare Invoice Ninja Draft": {
+      "main": [
+        [
+          {
+            "node": "Require New Gmail Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Require New Gmail Payload": {
+      "main": [
+        [
+          {
+            "node": "Create Quote Gmail Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Quote Gmail Draft": {
+      "main": [
+        [
+          {
+            "node": "Record Quote Gmail Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dashboard Draft Request": {
+      "main": [
+        [
+          {
+            "node": "Validate Dashboard Quote",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Dashboard Quote": {
+      "main": [
+        [
+          {
+            "node": "Prepare Invoice Ninja Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}

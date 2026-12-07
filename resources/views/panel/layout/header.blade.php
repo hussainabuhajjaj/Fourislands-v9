@@ -1,35 +1,26 @@
-<div id="kt_header" class="kt-header kt-grid__item kt-header--fixed">
+@php($admin = auth()->user())
+<header id="kt_header" class="kt-header kt-grid__item kt-header--fixed">
+    <div class="fi-header">
+        <h1 class="fi-header__title"><bdi>{{ $title ?? '' }}</bdi></h1>
 
-    <div class="kt-header__topbar">
-        <div class="kt-header__topbar-item kt-header__topbar-item--user ml-auto">
-            <div class="kt-header__topbar-wrapper" data-toggle="dropdown" data-offset="0px,0px">
-                <div class="kt-header__topbar-user">
-                    <span class="kt-header__topbar-welcome kt-hidden-mobile">مرحبا,</span>
-                    <span class="kt-header__topbar-username kt-hidden-mobile">{{ auth()->user()->name }}</span>
-                    <span class="kt-badge kt-badge--username kt-badge--unified-success kt-badge--lg kt-badge--rounded kt-badge--bold">
-                        <img src="{{ asset('panelAssets/media/users/default.jpg') }}" alt="">
-                    </span>
+        <div class="dropdown">
+            <button type="button" class="fi-user" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                <span class="fi-avatar" aria-hidden="true">{{ mb_strtoupper(mb_substr($admin->name, 0, 1)) }}</span>
+                <span class="fi-user__name"><bdi>{{ $admin->name }}</bdi></span>
+                <i class="fa fa-chevron-down fi-user__chev" aria-hidden="true"></i>
+            </button>
+            <div class="dropdown-menu dropdown-menu-right fi-menu">
+                <div class="fi-menu__meta">
+                    <strong><bdi>{{ $admin->name }}</bdi></strong>
+                    <span><bdi>{{ $admin->email }}</bdi></span>
                 </div>
-            </div>
-            <div class="dropdown-menu dropdown-menu-fit dropdown-menu-anim dropdown-menu-top-unround dropdown-menu-xl dropdown-menu-right-align">
-
-                <div class="kt-notification">
-                    <a href="#" class="kt-notification__item">
-                        <div class="kt-notification__item-details">
-                            <div class="kt-notification__item-title kt-font-bold">
-                                الملف الشخصي
-                            </div>
-                        </div>
-                    </a>
-
-                    <div class="kt-notification__custom kt-space-between">
-                        <a href="{{ route('panel.logout') }}" class="btn btn-label btn-sm btn-bold">تسجيل الخروج</a>
-                    </div>
-                </div>
-
+                @can('show_settings')
+                    <a class="dropdown-item" href="{{ route('panel.settings.index') }}"><i class="fa fa-cog" aria-hidden="true"></i>Settings</a>
+                @endcan
+                <a class="dropdown-item" href="{{ url('/') }}" target="_blank" rel="noopener"><i class="fa fa-external-link-alt" aria-hidden="true"></i>View website</a>
+                <div class="dropdown-divider"></div>
+                <a class="dropdown-item text-danger" href="{{ route('panel.logout') }}"><i class="fa fa-sign-out-alt" aria-hidden="true"></i>Sign out</a>
             </div>
         </div>
-
     </div>
-
-</div>
+</header>

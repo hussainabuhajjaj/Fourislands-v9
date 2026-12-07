@@ -3,72 +3,31 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Response;
+use Intervention\Image\ImageManager;
 
 class MediaController extends Controller
 {
+    private const MAX_SIDE = 2000;
 
-    public function photo($folder , $path , $size = null)
+    public function photo($folder, $path, $size = null)
     {
-
         $path = storage_path("app/$folder/".$path);
+        abort_unless(File::isFile($path), 404);
+        $headers = ['CF-Cache-Status' => 'HIF', 'Cache-Control' => 'max-age=604800, public'];
 
-        if(!File::exists($path)) abort(404);
-
-        $file = File::get($path);
-        $type = File::mimeType($path);
-
-
-        if ($size != null){
-            $size = explode('x' , $size);
-            if(is_numeric($size[0]) && is_numeric($size[1])){
-                $width = $size[0];
-                $height = $size[1];
-                $manager = new \Intervention\Image\ImageManager();
-                $image = $manager->make($file)->fit($width, $height, function ($constraint) {
-                    $constraint->upsize();
-                });
-
-                $response = Response::make($image->encode($image->mime), 200);
-
-                $response->header("CF-Cache-Status", 'HIF');
-                $response->header("Cache-Control", 'max-age=604800, public');
-                $response->header("Content-Type", $type);
-
-                return $response;
-            }else{
-                abort(404);
-            }
-        }else{
-            $manager = new \Intervention\Image\ImageManager();
-            $image = $manager->make($file);
-
-            $response = Response::make($image->encode($image->mime), 200);
-
-            $response->header("CF-Cache-Status", 'HIF');
-            $response->header("Cache-Control", 'max-age=604800, public');
-            $response->header("Content-Type", $type);
-
-            return $response;
+        if ($size === null) {
+            return response()->file($path, $headers + ['Content-Type' => File::mimeType($path)]);
         }
+
+        // Bounded sizes keep a public URL from forcing huge in-memory resizes.
+        abort_unless(preg_match('/\A([1-9]\d{0,3})x([1-9]\d{0,3})\z/', $size, $match)
+            && $match[1] <= self::MAX_SIDE && $match[2] <= self::MAX_SIDE, 404);
+        try {
+            $image = ImageManager::gd()->read($path)->coverDown((int) $match[1], (int) $match[2])->encode();
+        } catch (\Intervention\Image\Exceptions\RuntimeException) {
+            abort(404);
+        }
+
+        return response((string) $image, 200, $headers + ['Content-Type' => $image->mediaType()]);
     }
-
-    public function video($folder, $path)
-    {
-        $path = storage_path("app/$folder/".$path);
-
-        $video = File::get($path);
-        $type = File::mimeType($path);
-
-        $response = Response::make($video, 200);
-
-        $response->header("CF-Cache-Status", 'HIF');
-        $response->header("Cache-Control", 'max-age=604800, public');
-        $response->header('Content-Type', $type);
-        return $response;
-
-
-    }
-
-
 }

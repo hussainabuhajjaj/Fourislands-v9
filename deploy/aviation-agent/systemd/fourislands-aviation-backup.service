@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the Fourislands aviation agent stack
+After=fourislands-docker.service
+Requires=fourislands-docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/fourislands-aviation
+ExecStart=/usr/bin/bash /opt/fourislands-aviation/backup.sh
+TimeoutStartSec=30min

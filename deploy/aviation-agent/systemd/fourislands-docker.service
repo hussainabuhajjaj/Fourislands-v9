@@ -1,0 +1,22 @@
+[Unit]
+Description=Private Docker Engine for the Fourislands aviation agents
+Wants=network-online.target
+After=network-online.target nftables.service
+
+[Service]
+Type=notify
+Environment=PATH=/opt/fourislands-aviation/docker/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
+RuntimeDirectory=fourislands-docker
+RuntimeDirectoryMode=0700
+StateDirectory=fourislands-docker
+StateDirectoryMode=0700
+ExecStart=/opt/fourislands-aviation/docker/bin/dockerd --config-file /opt/fourislands-aviation/docker/daemon.json
+Delegate=yes
+KillMode=process
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=120s
+TimeoutStopSec=120s
+
+[Install]
+WantedBy=multi-user.target

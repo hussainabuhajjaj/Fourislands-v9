@@ -52,7 +52,7 @@
                             <div class="col-md-4 kt-margin-b-20-tablet-and-mobile">
                                 <div class="kt-input-icon kt-input-icon--left">
                                     <input type="text" class="form-control"
-                                           placeholder="search" id="generalSearch">
+                                           placeholder="Search" id="generalSearch">
                                     <span class="kt-input-icon__icon kt-input-icon__icon--left">
 																<span><i class="la la-search"></i></span>
 															</span>
@@ -94,7 +94,7 @@
         window.columns = [
             {
                 field: 'name',
-                title: "name",
+                title: "Name",
                 textAlign: "center",
 
             },

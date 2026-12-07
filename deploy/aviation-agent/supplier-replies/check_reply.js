@@ -1,0 +1,45 @@
+// Keep only what the supplier actually wrote: every number, code and certificate the model returns must appear in the
+// supplier's text, otherwise it is dropped and the offer is flagged in SQL for the operator.
+const mail = $('Prepare Text').item.json;
+const base = {gmail_id: mail.gmail_id, thread_id: mail.thread_id, sender: mail.sender};
+const choice = $json.choices?.[0];
+if (mail.failure) return {json: {...base, reply: null, failure: mail.failure}};
+if (choice?.finish_reason !== 'stop' || !choice.message?.content) return {json: {...base, reply: null, failure: 'reply extraction failed'}};
+let found;
+try { found = JSON.parse(choice.message.content); } catch { return {json: {...base, reply: null, failure: 'reply extraction failed'}}; }
+
+const text = mail.text, lower = text.toLowerCase();
+const written = text.replace(/(\d)[,\s](?=\d{3}\b)/g, '$1');
+const number = (value, pattern) => {
+  const digits = String(value ?? '').replace(/[,\s]/g, '');
+  return pattern.test(digits) && new RegExp('(^|[^\\d.])' + digits.replace('.', '\\.') + '(?!\\.?\\d)').test(written) ? digits : null;
+};
+const count = value => { const n = number(value, /^[1-9]\d{0,8}$/); return n === null ? null : Number(n); };
+const said = pattern => pattern.test(text);
+
+const price = number(found.unit_price, /^\d{1,12}(\.\d{1,4})?$/);
+const code = typeof found.currency === 'string' ? found.currency.trim().toUpperCase() : '';
+const symbols = {USD: /\bUSD\b|\$/i, EUR: /\bEUR\b|€/i, GBP: /\bGBP\b|£/i};
+const currency = /^[A-Z]{3}$/.test(code) && (symbols[code] ?? new RegExp('\\b' + code + '\\b', 'i')).test(text) ? code : null;
+const basis = found.price_basis === 'each' && said(/\b(each|ea|per unit|per piece|unit price)\b|\/ea\b/i) ? 'each'
+  : found.price_basis === 'total' && said(/\b(total|for the lot|for both|for all)\b/i) ? 'total' : null;
+const conditionWords = {NE: /\bNE\b|\bnew\b/i, NS: /\bNS\b|new surplus/i, OH: /\bOH\b|overhaul/i, SV: /\bSV\b|serviceable/i, AR: /\bAR\b|as removed/i};
+const condition = conditionWords[found.condition]?.test(text) ? found.condition : null;
+const certificates = (Array.isArray(found.certificates) ? found.certificates : [])
+  .map(c => String(c).trim()).filter(c => c && c.length <= 60 && lower.includes(c.toLowerCase())).slice(0, 10);
+// Lead time: the longest time in the phrase the supplier wrote ("60-90 days" -> 90, "3 weeks" -> 21).
+let leadDays = null;
+const lead = typeof found.lead_time === 'string' ? found.lead_time.trim() : '';
+if (lead && lower.includes(lead.toLowerCase())) {
+  const unit = /week/i.test(lead) ? 7 : /day/i.test(lead) ? 1 : null;
+  const numbers = (lead.match(/\d{1,3}/g) ?? []).map(Number);
+  if (unit && numbers.length) leadDays = Math.max(...numbers) * unit;
+}
+const outcome = ['quote', 'declined', 'question', 'other'].includes(found.outcome) ? found.outcome : 'other';
+const reply = {
+  outcome, decline: outcome === 'declined' && ['no_stock', 'will_not_quote'].includes(found.decline) ? found.decline : null,
+  price, currency, price_basis: basis, condition, certificates, lead_time_days: leadDays,
+  quantity_available: count(found.quantity_available), moq: count(found.moq),
+  note: typeof found.note === 'string' && found.note.trim() ? found.note.trim().slice(0, 300) : null,
+};
+return {json: {...base, reply, failure: null}};

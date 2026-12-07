@@ -1,0 +1,159 @@
+{
+  "name": "Aviation Export Approved Quote Draft",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Approved Quote Export",
+      "id": "approved-quote-export",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "name": "Prepare Invoice Ninja Draft",
+      "id": "prepare-invoice-ninja-draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        250,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://fourislands.net/api/aviation/quotes/' + encodeURIComponent($json.quote_id) + '/export' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Require New Gmail Payload",
+      "id": "require-new-gmail-payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item => item.json.gmail?.message?.raw);"
+      }
+    },
+    {
+      "name": "Create Quote Gmail Draft",
+      "id": "create-quote-gmail-draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        750,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.gmail) }}"
+      }
+    },
+    {
+      "name": "Record Quote Gmail Draft",
+      "id": "record-quote-gmail-draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://fourislands.net/api/aviation/quotes/' + encodeURIComponent($('Prepare Invoice Ninja Draft').item.json.quote_id) + '/gmail-draft' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ gmail_draft_id: $json.id }) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Approved Quote Export": {
+      "main": [
+        [
+          {
+            "node": "Prepare Invoice Ninja Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Invoice Ninja Draft": {
+      "main": [
+        [
+          {
+            "node": "Require New Gmail Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Require New Gmail Payload": {
+      "main": [
+        [
+          {
+            "node": "Create Quote Gmail Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Quote Gmail Draft": {
+      "main": [
+        [
+          {
+            "node": "Record Quote Gmail Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}
