@@ -140,6 +140,10 @@ case "$phase" in
         prerequisite=044_offer_to_quote.sql
         migrations=(045_agent_rfq_invoice_ninja.sql)
         ;;
+    rfq-draft-retry)
+        prerequisite=045_agent_rfq_invoice_ninja.sql
+        migrations=(046_rfq_draft_retry.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

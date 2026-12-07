@@ -44,6 +44,16 @@ BEGIN
     ASSERT draft.message LIKE '%Condition: NE%' AND draft.message LIKE '%CoC%';
     ASSERT draft.message NOT LIKE '%private-buyer%' AND draft.message NOT LIKE '%cheaper@example.test%';
     ASSERT NOT EXISTS (SELECT 1 FROM aviation.prepare_supplier_rfqs(request, 1));
+    -- A claim with no draft after 30 minutes is retried, 3 attempts in all (046).
+    ASSERT aviation.set_agent_control('draft', NULL, 'admin:1') = 'draft';
+    ASSERT NOT EXISTS (SELECT FROM aviation.approved_rfqs_awaiting_draft(20) a WHERE a.deal_id = request);
+    UPDATE aviation.rfqs SET draft_claimed_at = now() - interval '31 minutes' WHERE id = draft.rfq_id;
+    ASSERT EXISTS (SELECT FROM aviation.approved_rfqs_awaiting_draft(20) a WHERE a.deal_id = request);
+    ASSERT (SELECT rfq_id FROM aviation.prepare_supplier_rfqs(request, 1)) = draft.rfq_id, 'stale claim retried';
+    ASSERT (SELECT draft_attempts FROM aviation.rfqs WHERE id = draft.rfq_id) = 2;
+    UPDATE aviation.rfqs SET draft_claimed_at = now() - interval '31 minutes', draft_attempts = 3 WHERE id = draft.rfq_id;
+    ASSERT NOT EXISTS (SELECT FROM aviation.approved_rfqs_awaiting_draft(20) a WHERE a.deal_id = request);
+    ASSERT NOT EXISTS (SELECT 1 FROM aviation.prepare_supplier_rfqs(request, 1)), 'after 3 attempts a person decides';
     UPDATE aviation.rfqs SET draft_claimed_at = NULL WHERE id = draft.rfq_id;
     ASSERT (SELECT rfq_id FROM aviation.prepare_supplier_rfqs(request, 1)) = draft.rfq_id;
     ASSERT aviation.record_supplier_draft(draft.rfq_id, 'r-fixture') = draft.rfq_id;
