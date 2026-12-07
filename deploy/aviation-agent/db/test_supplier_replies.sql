@@ -64,6 +64,39 @@ BEGIN
     ASSERT (SELECT 'colleague_address' = ANY (q.review_reasons) FROM supplier_quotes q JOIN supplier_reply_reviews v
             ON v.quote_id = q.id WHERE v.gmail_id = 'sr-colleague2');
 
+    -- Each recorded offer gets one follow-up draft: missing terms asked from the deal's own terms, then the price negotiated.
+    INSERT INTO email_messages VALUES ('sr-high', 't-sr', 'supplier_mail', fixture.id, true);
+    PERFORM aviation.claim_supplier_replies(10);
+    ASSERT aviation.record_supplier_reply_reading('sr-high', 't-sr', 'supplier@example.test', quote
+        || '{"price":"5000","price_basis":"each","condition":"NE","certificates":["8130-3"],"note":null}', NULL) = 'quote';
+    ASSERT aviation.set_agent_control('shadow', NULL, 'admin:1') = 'shadow';
+    ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_follow_ups(10));
+    ASSERT aviation.set_agent_control('draft', NULL, 'admin:1') = 'draft';
+    ASSERT (SELECT array_agg(gmail_id ORDER BY gmail_id) FROM aviation.claim_supplier_follow_ups(10))
+        = '{sr-clean,sr-colleague2,sr-flagged,sr-high}', 'offers only, not questions or strangers';
+    ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_follow_ups(10)), 'claimed once';
+    DECLARE body text := aviation.supplier_follow_up_body('sr-flagged');
+    BEGIN
+        ASSERT body LIKE 'Hello,%RFQ ' || fixture_rfq.id || ').%' , body;
+        ASSERT body LIKE '%1. Is USD 8695.00 the price per unit or for the full quantity of ' || fixture.qty || '?%', body;
+        ASSERT body LIKE '%2. The condition of the parts (we require NE (also acceptable: SV)).%', body;
+        ASSERT body LIKE '%3. That each unit comes with 8130-3.%4. How long your quote is valid.%', body;
+        ASSERT body LIKE '%Please let us know your best price for the quantity of ' || fixture.qty || '.', 'no figure without a per-unit basis';
+    END;
+    ASSERT aviation.supplier_follow_up_body('sr-high') LIKE
+        '%We have received a lower offer of USD 4100 per unit for the same part. Can you match or improve on it?',
+        aviation.supplier_follow_up_body('sr-high');
+    ASSERT aviation.supplier_follow_up_body('sr-clean') NOT LIKE '%lower offer%', 'the cheapest offer is not told about itself';
+    ASSERT aviation.supplier_follow_up_body('sr-clean') LIKE E'%please confirm:\n1. How long your quote is valid.\n\n%', 'only validity is missing';
+
+    -- The draft joins the approval queue and is never auto-approved.
+    PERFORM aviation.set_agent_send_policy('{intake_acknowledgement,supplier_rfq}', '{}', 'admin:1');
+    ASSERT aviation.record_supplier_follow_up_draft('sr-flagged', 'bad id!') IS NULL;
+    ASSERT aviation.record_supplier_follow_up_draft('sr-flagged', 'draft-sr-1') IS NOT NULL;
+    ASSERT (SELECT (message_type, status) FROM approvals WHERE gmail_draft_id = 'draft-sr-1') = ('supplier_follow_up'::text, 'pending'::text);
+    ASSERT aviation.record_supplier_follow_up_draft('sr-flagged', 'draft-sr-2') IS NULL, 'one draft per offer';
+    ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_follow_up_drafted' AND input->>'gmail_id' = 'sr-flagged');
+
     -- A decline closes the RFQ the same way the panel's "Seller declined" does; bad numbers are never cast.
     UPDATE rfqs SET status = 'sent' WHERE id = fixture_rfq.id;
     INSERT INTO email_messages VALUES ('sr-decline', 't-sr', 'supplier_mail', fixture.id, true),

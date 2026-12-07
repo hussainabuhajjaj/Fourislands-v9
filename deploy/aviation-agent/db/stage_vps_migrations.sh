@@ -116,6 +116,10 @@ case "$phase" in
         prerequisite=037_supplier_colleague_mail.sql
         migrations=(038_relink_other_mail.sql)
         ;;
+    supplier-follow-up)
+        prerequisite=038_relink_other_mail.sql
+        migrations=(039_supplier_follow_up.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

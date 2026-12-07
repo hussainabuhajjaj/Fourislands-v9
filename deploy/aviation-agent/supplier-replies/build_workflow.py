@@ -77,8 +77,29 @@ chain = ["Every 5 Minutes", "Claim Supplier Replies", "Get Message", "Prepare Te
 for start, end in zip(chain, chain[1:]):
     connect(start, end)
 
+# Follow-ups: each recorded offer gets one reply draft (questions and price from SQL), queued for approval.
+node("Every 5 Minutes (Follow-ups)", "scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}})
+node("Claim Follow-ups", "postgres", 2.6, {"operation": "executeQuery",
+     "query": "SELECT * FROM aviation.claim_supplier_follow_ups(5)"})
+node("Get Reply Headers", "httpRequest", 4.2, {
+    "url": "={{ 'https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent($json.gmail_id) + '?format=metadata&metadataHeaders=From&metadataHeaders=Reply-To&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=References' }}",
+    "authentication": "predefinedCredentialType", "nodeCredentialType": "gmailOAuth2"}, onError="continueRegularOutput")
+node("Build Follow-up", "code", 2, {"mode": "runOnceForEachItem", "jsCode": (directory / "build_follow_up.js").read_text()})
+node("Create Follow-up Draft", "httpRequest", 4.2, {
+    "method": "POST", "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+    "authentication": "predefinedCredentialType", "nodeCredentialType": "gmailOAuth2",
+    "sendBody": True, "specifyBody": "json", "jsonBody": "={{ JSON.stringify($json.draft) }}"}, onError="continueRegularOutput")
+node("Record Follow-up Draft", "postgres", 2.6, {"operation": "executeQuery",
+     "query": "SELECT aviation.record_supplier_follow_up_draft($1, $2) AS approval_id",
+     "options": {"queryReplacement": "={{ [$('Build Follow-up').item.json.gmail_id, $json.id ?? null] }}"}})
+follow = ["Every 5 Minutes (Follow-ups)", "Claim Follow-ups", "Get Reply Headers", "Build Follow-up", "Create Follow-up Draft",
+          "Record Follow-up Draft"]
+for start, end in zip(follow, follow[1:]):
+    connect(start, end)
+
 workflow = {"name": "Aviation Supplier Reply Reader", "active": False, "nodes": nodes, "connections": connections,
             "settings": {"executionOrder": "v1", "saveDataErrorExecution": "all",
                          "saveDataSuccessExecution": "none", "saveManualExecutions": False}}
 add_gate(workflow, "Every 5 Minutes", ["draft", "send"])
+add_gate(workflow, "Every 5 Minutes (Follow-ups)", ["draft", "send"], prefix="Follow-ups ")
 print(json.dumps(workflow, indent=2))

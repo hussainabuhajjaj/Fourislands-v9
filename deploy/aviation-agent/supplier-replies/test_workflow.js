@@ -11,7 +11,10 @@ const allowed = new Function('$json', 'return ' + workflow.nodes.find(n => n.nam
 assert.deepEqual(['paused', 'shadow', 'draft', 'send'].map(mode => allowed({mode})), [false, false, true, true]);
 assert.deepEqual(next('Restore Trigger Input'), ['Claim Supplier Replies']);
 assert.deepEqual(next('Check Reply'), ['Record Reply']);
-assert.ok(workflow.nodes.every(n => !/drafts|\/send|modify/.test(n.parameters.url ?? '')), 'reads mail only');
+assert.deepEqual(workflow.nodes.filter(n => /drafts|\/send|modify/.test(n.parameters.url ?? '')).map(n => n.name),
+  ['Create Follow-up Draft'], 'only drafts, never sends');
+assert.deepEqual(next('Follow-ups Restore Trigger Input'), ['Claim Follow-ups']);
+assert.deepEqual(next('Create Follow-up Draft'), ['Record Follow-up Draft']);
 // n8n ends an expression at the first "}}": the request body may hold only its own opening and closing pair.
 const extract = workflow.nodes.find(n => n.name === 'Extract Reply').parameters.jsonBody;
 assert.equal(extract.split('}}').length, 2);
@@ -74,4 +77,21 @@ assert.deepEqual(check({...multiflight, outcome: 'declined', decline: 'no_stock'
 const failed = new Function('$json', '$', read('check_reply.js'))({error: {message: 'rate limit'}},
   () => ({item: {json: mail}})).json;
 assert.deepEqual([failed.reply, failed.failure], [null, 'reply extraction failed']);
+
+// The follow-up goes to whoever wrote, in the same thread, with the body SQL wrote.
+const followUp = headers => new Function('$json', '$', read('build_follow_up.js'))({threadId: 'thread-1', payload: {headers}},
+  () => ({item: {json: {gmail_id: 'g1', body: 'Hello,\nPlease let us know your best price.'}}})).json;
+const drafted = followUp([{name: 'From', value: 'Stores <dept.stores@multiflight.example>'},
+  {name: 'Subject', value: 'RFQ 10 - 1221235-17'}, {name: 'Message-ID', value: '<abc@mail>'}]);
+const mime = Buffer.from(drafted.draft.message.raw, 'base64url').toString();
+assert.equal(drafted.draft.message.threadId, 'thread-1');
+assert.match(mime, /^To: dept\.stores@multiflight\.example\r\n/);
+assert.match(mime, /In-Reply-To: <abc@mail>\r\nReferences: <abc@mail>\r\n/);
+assert.ok(mime.includes('=?UTF-8?B?' + Buffer.from('Re: RFQ 10 - 1221235-17').toString('base64') + '?='));
+assert.ok(mime.endsWith(Buffer.from('Hello,\nPlease let us know your best price.').toString('base64')));
+assert.equal(followUp([{name: 'From', value: 'not an address'}]).draft, null, 'no draft without a reply address');
+const recordDraft = new Function('$json', '$', 'return ' + workflow.nodes.find(n => n.name === 'Record Follow-up Draft')
+  .parameters.options.queryReplacement.slice(3, -2));
+assert.deepEqual(recordDraft({id: 'r-1'}, () => ({item: {json: {gmail_id: 'g1'}}})), ['g1', 'r-1']);
+
 console.log('Supplier reply reader gate, quoted-text cut and checks verified.');
