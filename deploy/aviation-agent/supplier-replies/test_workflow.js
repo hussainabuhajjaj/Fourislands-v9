@@ -54,11 +54,11 @@ const check = (content, text = mail.text) => new Function('$json', '$', read('ch
   {choices: [{finish_reason: 'stop', message: {content: JSON.stringify(content)}}]},
   () => ({item: {json: {...mail, text}}})).json;
 const multiflight = {outcome: 'quote', decline: null, unit_price: '8695.00', currency: 'USD', price_basis: null,
-  condition: null, certificates: [], lead_time: '60-90 days', quantity_available: null, moq: null,
+  condition: null, certificates: [], lead_time: '60-90 days', validity: null, quantity_available: null, moq: null,
   note: 'Asks for aircraft details to confirm, or if needed sooner.'};
 const read1 = check(multiflight);
 assert.deepEqual(read1.reply, {outcome: 'quote', decline: null, price: '8695.00', currency: 'USD', price_basis: null,
-  condition: null, certificates: [], lead_time_days: 90, quantity_available: null, moq: null,
+  condition: null, certificates: [], lead_time_days: 90, valid_days: null, quantity_available: null, moq: null,
   note: 'Asks for aircraft details to confirm, or if needed sooner.'});
 assert.equal(read1.sender, 'dept.stores@multiflight.example');
 
@@ -73,6 +73,14 @@ const full = check({...multiflight, unit_price: '4,100.00', condition: 'OH', cer
 assert.deepEqual([full.price, full.condition, full.certificates, full.price_basis, full.quantity_available, full.currency,
   full.lead_time_days], ['4100.00', 'OH', ['FAA 8130-3'], 'each', 2, 'USD', 21]);
 assert.deepEqual(check({...multiflight, outcome: 'declined', decline: 'no_stock', unit_price: null}, 'Sorry, no stock.').reply.decline, 'no_stock');
+
+// Multiflight's answer to our follow-up: terms without the price, kept for SQL to complete the earlier offer.
+const clarified = check({...multiflight, outcome: 'other', unit_price: null, currency: null, price_basis: 'each', condition: 'NE',
+  certificates: ['8130-3'], lead_time: null, validity: '30 days', note: null},
+  'Hello,\nThis is price each, New condition, with 8130-3 quote valid for 30 days.\nRegards,').reply;
+assert.deepEqual([clarified.price, clarified.price_basis, clarified.condition, clarified.certificates, clarified.valid_days],
+  [null, 'each', 'NE', ['8130-3'], 30]);
+assert.equal(check({...multiflight, validity: '30 days'}).reply.valid_days, null, 'validity not written is dropped');
 
 const failed = new Function('$json', '$', read('check_reply.js'))({error: {message: 'rate limit'}},
   () => ({item: {json: mail}})).json;

@@ -34,7 +34,7 @@ FIELDS = {
     "price_basis": nullable("string", ["each", "total"]),
     "condition": nullable("string", ["NE", "NS", "OH", "SV", "AR"]),
     "certificates": {"type": "array", "items": {"type": "string"}},
-    "lead_time": nullable("string"), "quantity_available": nullable("integer"), "moq": nullable("integer"),
+    "lead_time": nullable("string"), "validity": nullable("string"), "quantity_available": nullable("integer"), "moq": nullable("integer"),
     "note": nullable("string"),
 }
 SCHEMA = {"type": "object", "additionalProperties": False, "required": list(FIELDS), "properties": FIELDS}
@@ -44,7 +44,8 @@ PROMPT = ("A supplier replied to our request for quotation for an aircraft part.
           "digits and decimal point only; currency as an ISO code when a code or symbol is written ($ is USD); "
           "price_basis each or total only when the supplier says so; condition only when written (new NE, new surplus "
           "NS, overhauled OH, serviceable SV, as removed AR); certificates as written; lead_time as the exact words "
-          "(for example 60-90 days). note: one short sentence on anything the supplier asks for or makes the offer "
+          "(for example 60-90 days); validity as the exact words for how long the quote is valid (for example 30 days). "
+          "A reply may only answer questions about an earlier quote without repeating the price; still fill what it states. note: one short sentence on anything the supplier asks for or makes the offer "
           "depend on, else null. Use null for anything not written. Never calculate, convert or guess.")
 
 node("Every 5 Minutes", "scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}})

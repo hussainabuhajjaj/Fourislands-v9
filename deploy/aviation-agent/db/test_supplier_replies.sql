@@ -123,6 +123,39 @@ BEGIN
     ASSERT aviation.supplier_follow_up_body('sr-high') LIKE '%lower offer of USD 4100%', 'already under target: competing offer';
     UPDATE deals SET buyer_target_currency = 'EUR' WHERE id = fixture.id;
     ASSERT aviation.supplier_follow_up_body('sr-flagged') LIKE '%best price%', 'a target in another currency is not used';
+    UPDATE deals SET buyer_target_currency = 'USD' WHERE id = fixture.id;
+
+    -- A reply without a price that answers our questions completes the supplier's latest offer and gets its own follow-up.
+    INSERT INTO email_messages VALUES ('sr-open', 't-sr', 'supplier_mail', fixture.id, true),
+        ('sr-thanks', 't-sr', 'supplier_mail', fixture.id, true), ('sr-clarify', 't-sr', 'supplier_mail', fixture.id, true),
+        ('sr-open2', 't-sr', 'supplier_mail', fixture.id, true), ('sr-total', 't-sr', 'supplier_mail', fixture.id, true);
+    PERFORM aviation.claim_supplier_replies(10);
+    ASSERT aviation.record_supplier_reply_reading('sr-open', 't-sr', 'supplier@example.test', quote, NULL) = 'quote_needs_review';
+    ASSERT aviation.record_supplier_reply_reading('sr-thanks', 't-sr', 'supplier@example.test',
+        '{"outcome":"other","certificates":[],"note":null}', NULL) = 'needs_review', 'no terms, nothing to update';
+    ASSERT aviation.record_supplier_reply_reading('sr-clarify', 't-sr', 'supplier@example.test',
+        '{"outcome":"other","price":null,"price_basis":"each","condition":"NE","certificates":["8130-3"],"valid_days":30,"note":null}',
+        NULL) = 'quote', 'every flag answered';
+    SELECT q.* INTO STRICT offer FROM supplier_quotes q JOIN supplier_reply_reviews v ON v.quote_id = q.id WHERE v.gmail_id = 'sr-open';
+    ASSERT (SELECT quote_id FROM supplier_reply_reviews WHERE gmail_id = 'sr-clarify') = offer.id, 'same offer, no new one';
+    ASSERT offer.price = 8695.00 AND offer.condition = 'NE' AND offer.certs_offered = '{8130-3}' AND offer.review_reasons = '{}'
+        AND offer.supplier_note IS NULL AND offer.lead_time_days = 90 AND offer.confidence = 1, offer::text;
+    ASSERT offer.valid_until BETWEEN now() + interval '29 days' AND now() + interval '31 days', offer.valid_until::text;
+    ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_reply_recorded' AND input->>'gmail_id' = 'sr-clarify'
+                   AND (output->>'clarified')::boolean);
+    ASSERT (SELECT array_agg(gmail_id) FROM aviation.claim_supplier_follow_ups(10)) @> '{sr-clarify}';
+    ASSERT aviation.supplier_follow_up_body('sr-clarify') LIKE
+        E'%(RFQ ' || fixture_rfq.id || E').\n\nTo proceed, we need a price of USD 7318.26 per unit or lower. Can you meet it?%',
+        aviation.supplier_follow_up_body('sr-clarify');
+    -- A total for the whole quantity becomes a unit price; an unaccepted condition stays flagged.
+    ASSERT aviation.record_supplier_reply_reading('sr-open2', 't-sr', 'supplier@example.test', quote || '{"price":"9000"}', NULL)
+        = 'quote_needs_review';
+    ASSERT aviation.record_supplier_reply_reading('sr-total', 't-sr', 'supplier@example.test',
+        '{"outcome":"quote","price":null,"price_basis":"total","condition":"AR","certificates":[],"note":null}', NULL)
+        = 'quote_needs_review';
+    SELECT q.* INTO STRICT offer FROM supplier_quotes q JOIN supplier_reply_reviews v ON v.quote_id = q.id WHERE v.gmail_id = 'sr-total';
+    ASSERT offer.price = round(9000::numeric / fixture.qty, 4), offer::text;
+    ASSERT offer.review_reasons = '{certificates,condition_not_accepted}', offer.review_reasons::text;
 
     -- A decline closes the RFQ the same way the panel's "Seller declined" does; bad numbers are never cast.
     UPDATE rfqs SET status = 'sent' WHERE id = fixture_rfq.id;

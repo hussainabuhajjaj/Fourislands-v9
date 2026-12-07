@@ -128,6 +128,10 @@ case "$phase" in
         prerequisite=040_buyer_context.sql
         migrations=(041_add_suppliers_after_rfq.sql 042_agent_reports.sql)
         ;;
+    clarifications)
+        prerequisite=042_agent_reports.sql
+        migrations=(043_supplier_clarifications.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2
