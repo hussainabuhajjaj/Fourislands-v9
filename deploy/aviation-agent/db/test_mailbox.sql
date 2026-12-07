@@ -46,6 +46,13 @@ BEGIN
     SELECT * INTO r FROM aviation.link_mailbox_message('m-colleague', 't-colleague', 'Stores@' || split_part(supplier, '@', 2), 'Quote');
     ASSERT r.deal_id = fixture.id AND r.kind = 'supplier' AND NOT r.needs_review, r::text;
     ASSERT (SELECT category FROM email_messages WHERE gmail_id = 'm-colleague') = 'supplier_mail';
+    -- Mail filed as other before it could be linked is linked when re-read; linked mail is never moved.
+    INSERT INTO email_messages (gmail_id, thread_id, category, processed) VALUES ('m-late', 't-late', 'other_mail', true);
+    SELECT * INTO r FROM aviation.link_mailbox_message('m-late', 't-late', 'stores@' || split_part(supplier, '@', 2), 'Quote');
+    ASSERT (SELECT (category, deal_id) FROM email_messages WHERE gmail_id = 'm-late') = ('supplier_mail'::text, fixture.id);
+    ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'mail_linked' AND input->>'gmail_id' = 'm-late');
+    PERFORM aviation.link_mailbox_message('m-buyer', 't-buyer', 'stores@' || split_part(supplier, '@', 2), 'x');
+    ASSERT (SELECT category FROM email_messages WHERE gmail_id = 'm-buyer') = 'buyer_mail';
     UPDATE contacts SET email = 'fixture.supplier@gmail.com' WHERE email = supplier;
     SELECT * INTO r FROM aviation.link_mailbox_message('m-free', 't-free', 'someone@gmail.com', 'Quote');
     ASSERT r.deal_id IS NULL AND r.kind = 'other', r::text;
