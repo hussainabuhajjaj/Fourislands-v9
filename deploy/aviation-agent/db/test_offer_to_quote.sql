@@ -91,6 +91,23 @@ BEGIN
     ASSERT aviation.set_agent_control('shadow', NULL, 'admin:1') = 'shadow';
     UPDATE supplier_quotes SET auto_quote_result = NULL, auto_quote_claimed_at = NULL WHERE id = cheaper;
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_auto_buyer_quotes(10)), 'nothing in shadow mode';
+
+    -- 045. An RFQ the agent claimed for an approved supplier goes to Invoice Ninja even after the first RFQs went out
+    -- and without a listing that shows quantity; an unclaimed one still needs the listing.
+    INSERT INTO contacts (company, email, type) VALUES ('Second Supplier', 'second@example.test', 'supplier'),
+        ('Third Supplier', 'third@example.test', 'supplier');
+    INSERT INTO rfqs (deal_id, supplier_id, draft_claimed_at)
+    SELECT fixture.id, id, CASE WHEN email = 'second@example.test' THEN now() END FROM contacts
+    WHERE email IN ('second@example.test', 'third@example.test');
+    SELECT r.* INTO STRICT fixture_rfq FROM rfqs r JOIN contacts c ON c.id = r.supplier_id WHERE c.email = 'second@example.test';
+    ASSERT (SELECT status FROM deals WHERE id = fixture.id) = 'quotes_received';
+    ASSERT (SELECT email FROM aviation.lock_panel_rfq_registration(fixture.id, fixture_rfq.id)) = 'second@example.test';
+    ASSERT (SELECT supplier_email FROM aviation.panel_rfq_vendor(fixture.id, fixture_rfq.id, 'vendorSecond')) = 'second@example.test';
+    SELECT * INTO STRICT claimed FROM aviation.claim_supplier_rfq_export(fixture_rfq.id);
+    ASSERT (claimed.vendor_id, claimed.rfq_number) = ('vendorSecond'::text, 'FI-RFQ-' || fixture_rfq.id), claimed::text;
+    ASSERT NOT EXISTS (SELECT FROM aviation.lock_panel_rfq_registration(fixture.id,
+        (SELECT r.id FROM rfqs r JOIN contacts c ON c.id = r.supplier_id WHERE c.email = 'third@example.test'))),
+        'unclaimed RFQ still needs a qualifying listing';
 END
 $$;
 

@@ -84,7 +84,8 @@ BEGIN
     ASSERT NOT EXISTS (SELECT FROM aviation.prepare_supplier_rfqs(request, 5, 'USD', ARRAY[marketplace]));
     ASSERT (SELECT count(*) FROM aviation.rfqs WHERE deal_id = request) = 1;
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_rfq_export(draft.rfq_id));
-    ASSERT NOT EXISTS (SELECT FROM aviation.lock_panel_rfq_registration(request, draft.rfq_id));
+    ASSERT (SELECT email FROM aviation.lock_panel_rfq_registration(request, draft.rfq_id)) = 'marketplace@example.test',
+        'an RFQ the agent claimed for an approved supplier needs no listing (045)';
     ASSERT aviation.record_deal_supplier_listing(request, 'Marketplace Supplier', 'marketplace@example.test', 'SOURCE-123', 'NE', 4) IS NOT NULL;
     ASSERT NOT EXISTS (SELECT FROM aviation.lock_panel_rfq_registration(prior, draft.rfq_id));
     ASSERT (SELECT email FROM aviation.lock_panel_rfq_registration(request, draft.rfq_id)) = 'marketplace@example.test';
