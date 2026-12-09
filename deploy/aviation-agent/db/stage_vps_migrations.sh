@@ -148,6 +148,10 @@ case "$phase" in
         prerequisite=046_rfq_draft_retry.sql
         migrations=(047_reject_over_target_offers.sql)
         ;;
+    finder-model-fallback)
+        prerequisite=047_reject_over_target_offers.sql
+        migrations=(048_finder_model_fallback.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

@@ -48,6 +48,8 @@ BEGIN
     INSERT INTO supplier_quotes (rfq_id, price, currency, condition, valid_until, raw_email_id, confidence)
     VALUES (fixture_rfq.id, 990, 'USD', 'NE', now() + interval '30 days', 'rj-2', 1);
     SELECT search_id INTO STRICT search FROM aviation.claim_supplier_searches(2, 3);
+    ASSERT aviation.finish_supplier_search(search, 'nothing found') = 'retry', 'small model first (048)';
+    ASSERT (SELECT search_id FROM aviation.claim_supplier_searches(2, 3)) = search;
     ASSERT aviation.finish_supplier_search(search, 'nothing found') = 'failed';
     INSERT INTO supplier_quotes (rfq_id, price, currency, condition, valid_until, raw_email_id, confidence)
     VALUES (fixture_rfq.id, 980, 'USD', 'NE', now() + interval '30 days', 'rj-3', 1);

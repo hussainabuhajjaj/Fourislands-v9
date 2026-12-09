@@ -48,19 +48,27 @@ node("Find Suppliers", "httpRequest", 4.2, {
     "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth",
     "sendBody": True, "specifyBody": "json",
     "jsonBody": """={{ JSON.stringify({
- model: __MODEL__, store: false, tools: [{type: 'web_search'}], instructions: __INSTRUCTIONS__,
+ model: $json.model === 'large' ? __LARGE__ : __SMALL__, store: false, tools: [{type: 'web_search'}], instructions: __INSTRUCTIONS__,
  input: 'Part number: ' + $json.part_number + '\\nCondition wanted: ' + $json.condition + '\\nQuantity: ' + $json.quantity
    + ($json.certificates.length ? '\\nCertificates: ' + $json.certificates.join(', ') : '')
    + '\\nExcluded emails: ' + $json.known_emails.join(', '),
  text: {format: {type: 'json_schema', name: 'suppliers', strict: true, schema: __SCHEMA__ } }
-}) }}""".replace("__MODEL__", json.dumps(os.environ.get("AVIATION_FINDER_MODEL", "gpt-4.1-mini")))
+}) }}"""
+    # A search starts on the small model; one that found nothing comes back once as 'large' (048).
+    .replace("__SMALL__", json.dumps(os.environ.get("AVIATION_FINDER_MODEL", "gpt-4.1-mini")))
+    .replace("__LARGE__", json.dumps(os.environ.get("AVIATION_FINDER_FALLBACK_MODEL", "gpt-4.1")))
     .replace("__INSTRUCTIONS__", json.dumps(INSTRUCTIONS)).replace("__SCHEMA__", json.dumps(SCHEMA).replace("}}", "} }").replace("}}", "} }")),
     "options": {"timeout": 120000}}, onError="continueRegularOutput")
 node("Pick Candidates", "code", 2, {"mode": "runOnceForAllItems", "jsCode": (directory / "pick_candidates.js").read_text()})
 node("Is Candidate", "if", 2.2, {"conditions": {"options": {"typeValidation": "strict"}, "combinator": "and", "conditions": [{
     "leftValue": "={{ $json.kind === 'candidate' }}", "rightValue": "",
     "operator": {"type": "boolean", "operation": "true", "singleValue": True}}]}})
-node("Fetch Page", "httpRequest", 4.2, {"url": "={{ $json.source_url }}",
+# Many parts sites refuse requests that do not look like a browser ("page did not load" on 5 of 13 checks).
+BROWSER_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                   "Chrome/131.0 Safari/537.36", "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+                   "Accept-Language": "en-US,en;q=0.9"}
+node("Fetch Page", "httpRequest", 4.2, {"url": "={{ $json.source_url }}", "sendHeaders": True,
+     "headerParameters": {"parameters": [{"name": k, "value": v} for k, v in BROWSER_HEADERS.items()]},
      "options": {"timeout": 20000, "response": {"response": {"responseFormat": "text"}}}}, onError="continueRegularOutput")
 node("Check Page", "code", 2, {"mode": "runOnceForAllItems", "jsCode": (directory / "check_page.js").read_text()})
 node("Page Passed", "if", 2.2, {"conditions": {"options": {"typeValidation": "strict"}, "combinator": "and", "conditions": [{

@@ -29,6 +29,7 @@ BEGIN
     ASSERT found_search.deal_id = fixture.id AND found_search.part_number = 'FIXTURE-001'
         AND found_search.condition = 'NE' AND found_search.quantity = 2;
     ASSERT found_search.known_emails @> ARRAY['buyer@example.test', 'supplier@example.test'];
+    ASSERT found_search.model = 'small', 'searches start on the small model (048)';
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_searches(5, 3)), 'one automatic search per deal';
 
     -- Known parties and malformed input are refused; a new supplier becomes an unconfirmed suggestion.
@@ -65,6 +66,11 @@ BEGIN
     manual := aviation.request_supplier_search(fixture.id, 'admin:1');
     ASSERT manual IS NOT NULL AND aviation.request_supplier_search(fixture.id, 'admin:1') = manual, 'one open search per deal';
     ASSERT (SELECT search_id FROM aviation.claim_supplier_searches(5, 3)) = manual;
+    -- Nothing found on the small model: the same search is queued once more for the large model (048).
+    ASSERT aviation.finish_supplier_search(manual, NULL, 'web search returned 0; 0 sent to page check') = 'retry';
+    ASSERT (SELECT (status, model, note) FROM supplier_searches WHERE id = manual)
+        = ('queued'::text, 'large'::text, 'small model: web search returned 0; 0 sent to page check'::text);
+    ASSERT (SELECT (search_id, model) FROM aviation.claim_supplier_searches(5, 3)) = (manual, 'large'::text);
     ASSERT aviation.finish_supplier_search(manual, 'web search failed', 'ignored when the search failed') = 'failed';
     ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_search_needs_review' AND output->>'note' = 'web search failed');
     ASSERT (SELECT status FROM aviation.panel_supplier_search(fixture.id)) = 'failed';
