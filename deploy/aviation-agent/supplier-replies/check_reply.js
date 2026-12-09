@@ -36,7 +36,7 @@ const days = phrase => {
   return unit && numbers.length ? Math.max(...numbers) * unit : null;
 };
 const leadDays = days(found.lead_time);
-const outcome = ['quote', 'declined', 'question', 'other'].includes(found.outcome) ? found.outcome : 'other';
+const outcome = ['quote', 'final_offer', 'declined', 'question', 'other'].includes(found.outcome) ? found.outcome : 'other';
 const reply = {
   outcome, decline: outcome === 'declined' && ['no_stock', 'will_not_quote'].includes(found.decline) ? found.decline : null,
   price, currency, price_basis: basis, condition, certificates, lead_time_days: leadDays,

@@ -152,6 +152,10 @@ case "$phase" in
         prerequisite=047_reject_over_target_offers.sql
         migrations=(048_finder_model_fallback.sql)
         ;;
+    act-on-latest-mail)
+        prerequisite=048_finder_model_fallback.sql
+        migrations=(049_act_on_latest_mail.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

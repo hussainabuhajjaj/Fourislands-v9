@@ -40,8 +40,8 @@ gmail("Get Message", "={{ '" + API + "messages/' + encodeURIComponent($json.id)"
       " + '?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=List-Unsubscribe' }}")
 code("Read Headers", "read_headers.js")
 node("Link to Deal", "postgres", 2.6, {"operation": "executeQuery",
-     "query": "SELECT * FROM aviation.link_mailbox_message($1, $2, $3, $4)",
-     "options": {"queryReplacement": "={{ [$json.id, $json.thread, $json.sender, $json.subject] }}"}})
+     "query": "SELECT * FROM aviation.link_mailbox_message($1, $2, $3, $4, nullif($5, '')::timestamptz)",
+     "options": {"queryReplacement": "={{ [$json.id, $json.thread, $json.sender, $json.subject, $json.received || ''] }}"}})
 code("Plan Labels", "plan_labels.js")
 gmail("Existing Labels", API + "labels", executeOnce=True)
 code("Missing Labels", "missing_labels.js", "runOnceForAllItems")

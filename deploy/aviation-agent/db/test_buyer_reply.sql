@@ -19,16 +19,20 @@ BEGIN
     FOREACH stage IN ARRAY ARRAY['sourcing','rfq_sent','quotes_received','quoted']::deal_status[] LOOP
         UPDATE deals SET status = stage WHERE id = fixture.id;
     END LOOP;
-    INSERT INTO email_messages (gmail_id, thread_id, category, deal_id, processed) VALUES
-        ('br-counter', 't-br', 'buyer_mail', fixture.id, true), ('br-thanks', 't-br', 'buyer_mail', fixture.id, true),
-        ('br-eur', 't-br', 'buyer_mail', fixture.id, true), ('br-supplier', 't-br', 'supplier_mail', fixture.id, true);
+    INSERT INTO email_messages (gmail_id, thread_id, category, deal_id, processed, received_at) VALUES
+        ('br-thanks', 't-br', 'buyer_mail', fixture.id, true, now() - interval '2 hours'),
+        ('br-eur', 't-br', 'buyer_mail', fixture.id, true, now() - interval '1 hour'),
+        ('br-counter', 't-br', 'buyer_mail', fixture.id, true, now() - interval '3 hours'),
+        ('br-supplier', 't-br', 'supplier_mail', fixture.id, true, now() - interval '4 hours');
 
     -- Nothing is claimed while agents are paused or in shadow mode.
     ASSERT aviation.set_agent_control('shadow', NULL, 'admin:1') = 'shadow';
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_buyer_replies(10));
     ASSERT aviation.set_agent_control('draft', NULL, 'admin:1') = 'draft';
-    ASSERT (SELECT array_agg(gmail_id ORDER BY gmail_id) FROM aviation.claim_buyer_replies(10)) = '{br-counter,br-eur,br-thanks}',
-        'only buyer mail on the quoted deal';
+    -- Only buyer mail on the quoted deal, one per deal per run, oldest first: the latest is acted on last (049).
+    ASSERT (SELECT array_agg(gmail_id) FROM aviation.claim_buyer_replies(10)) = '{br-counter}', 'oldest buyer mail first';
+    ASSERT (SELECT array_agg(gmail_id) FROM aviation.claim_buyer_replies(10)) = '{br-thanks}';
+    ASSERT (SELECT array_agg(gmail_id) FROM aviation.claim_buyer_replies(10)) = '{br-eur}', 'the latest last';
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_buyer_replies(10)), 'each message is claimed once';
 
     -- A stated offer under cost + 15% gets a counter-offer version for the operator.

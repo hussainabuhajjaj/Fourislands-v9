@@ -75,6 +75,8 @@ const full = check({...multiflight, unit_price: '4,100.00', condition: 'OH', cer
 assert.deepEqual([full.price, full.condition, full.certificates, full.price_basis, full.quantity_available, full.currency,
   full.lead_time_days], ['4100.00', 'OH', ['FAA 8130-3'], 'each', 2, 'USD', 21]);
 assert.deepEqual(check({...multiflight, outcome: 'declined', decline: 'no_stock', unit_price: null}, 'Sorry, no stock.').reply.decline, 'no_stock');
+assert.equal(check({...multiflight, outcome: 'final_offer', unit_price: null}, 'The price already quoted will be our final offer.').reply.outcome,
+  'final_offer', 'a final price is passed on, not dropped to other');
 
 // Multiflight's answer to our follow-up: terms without the price, kept for SQL to complete the earlier offer.
 const clarified = check({...multiflight, outcome: 'other', unit_price: null, currency: null, price_basis: 'each', condition: 'NE',
