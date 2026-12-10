@@ -449,6 +449,18 @@ final class AviationDealController extends Controller
             'RFQ #'.$rfq.' marked as declined. When every seller has declined, the supplier finder searches for more.');
     }
 
+    public function closeLost(Request $request, int $deal): RedirectResponse
+    {
+        $reason = $request->validate(['reason' => 'required|string|min:3|max:300'])['reason'];
+        $closed = DB::connection('aviation')->selectOne('SELECT aviation.close_deal_lost(?, ?, ?) AS id',
+            [$deal, $reason, 'admin:'.$request->user('admin')->getAuthIdentifier()]);
+        if ($closed?->id === null) {
+            return back()->withErrors(['close' => 'Only an open deal before the buyer PO can be closed as lost.'], 'close');
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved', 'Deal #'.$deal.' closed as lost.');
+    }
+
     public function findSuppliers(Request $request, int $deal): RedirectResponse
     {
         $search = DB::connection('aviation')->selectOne('SELECT aviation.request_supplier_search(?, ?) AS id',
