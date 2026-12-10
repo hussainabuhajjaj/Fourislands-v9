@@ -75,6 +75,21 @@ BEGIN
     ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'mail_needs_review' AND input->>'gmail_id' = 'm-two');
     SELECT * INTO r FROM aviation.link_mailbox_message('m-two-pn', 't-two-pn', buyer, 'PO for MAIL-TEST 123');
     ASSERT r.deal_id = second_deal AND r.needs_review, 'buyer mail on a quoted deal goes to the operator';
+
+    -- Gmail's receipt time is kept (049); without one the link time is used, never a future time.
+    PERFORM aviation.link_mailbox_message('m-timed', 't-timed', buyer, 'x', '2026-12-01 10:00+00');
+    ASSERT (SELECT received_at FROM email_messages WHERE gmail_id = 'm-timed') = '2026-12-01 10:00+00';
+    PERFORM aviation.link_mailbox_message('m-future', 't-future', buyer, 'x', now() + interval '1 day');
+    ASSERT (SELECT received_at <= now() FROM email_messages WHERE gmail_id = 'm-future');
+    -- Supplier mail after the buyer was quoted: no reader takes it, so it goes to the operator with the subject (049).
+    UPDATE deals SET gmail_thread_id = NULL WHERE id = fixture.id;
+    FOREACH stage IN ARRAY ARRAY['rfq_sent','quotes_received','quoted']::deal_status[] LOOP
+        UPDATE deals SET status = stage WHERE id = fixture.id;
+    END LOOP;
+    SELECT * INTO r FROM aviation.link_mailbox_message('m-sold', 't-sold', supplier, 'Part sold, sorry', NULL);
+    ASSERT r.deal_id = fixture.id AND r.kind = 'supplier' AND r.needs_review, r::text;
+    ASSERT (SELECT output->>'note' FROM audit_log WHERE action = 'mail_needs_review' AND input->>'gmail_id' = 'm-sold')
+        = 'no agent acts on supplier mail at this stage: PART SOLD, SORRY';
 END
 $$;
 

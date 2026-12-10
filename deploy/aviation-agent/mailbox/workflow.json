@@ -77,7 +77,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Gmail metadata -> the fields the deal matcher and labeller need.\nconst header = name => ($json.payload?.headers ?? []).find(h => h.name.toLowerCase() === name.toLowerCase())?.value ?? '';\nconst from = header('From');\nconst sender = (from.match(/<([^<>\\s]+@[^<>\\s]+)>/)?.[1] ?? from.match(/[^\\s<>\"]+@[^\\s<>\"]+/)?.[0] ?? '').toLowerCase();\nconst bulkCategories = ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_FORUMS', 'CATEGORY_UPDATES'];\nreturn {json: {\n  id: $json.id, thread: $json.threadId, sender, subject: header('Subject').slice(0, 500),\n  bulk: header('List-Unsubscribe') !== '' || ($json.labelIds ?? []).some(label => bulkCategories.includes(label)),\n}};\n"
+        "jsCode": "// Gmail metadata -> the fields the deal matcher and labeller need.\nconst header = name => ($json.payload?.headers ?? []).find(h => h.name.toLowerCase() === name.toLowerCase())?.value ?? '';\nconst from = header('From');\nconst sender = (from.match(/<([^<>\\s]+@[^<>\\s]+)>/)?.[1] ?? from.match(/[^\\s<>\"]+@[^\\s<>\"]+/)?.[0] ?? '').toLowerCase();\nconst bulkCategories = ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_FORUMS', 'CATEGORY_UPDATES'];\nreturn {json: {\n  id: $json.id, thread: $json.threadId, sender, subject: header('Subject').slice(0, 500),\n  // Gmail's own receipt time, so the agents read each party's mail oldest first and act on the latest last.\n  received: /^\\d{10,14}$/.test($json.internalDate ?? '') ? new Date(Number($json.internalDate)).toISOString() : null,\n  bulk: header('List-Unsubscribe') !== '' || ($json.labelIds ?? []).some(label => bulkCategories.includes(label)),\n}};\n"
       }
     },
     {
@@ -91,9 +91,9 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT * FROM aviation.link_mailbox_message($1, $2, $3, $4)",
+        "query": "SELECT * FROM aviation.link_mailbox_message($1, $2, $3, $4, nullif($5, '')::timestamptz)",
         "options": {
-          "queryReplacement": "={{ [$json.id, $json.thread, $json.sender, $json.subject] }}"
+          "queryReplacement": "={{ [$json.id, $json.thread, $json.sender, $json.subject, $json.received || ''] }}"
         }
       }
     },

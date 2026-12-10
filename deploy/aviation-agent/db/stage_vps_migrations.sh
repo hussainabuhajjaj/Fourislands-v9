@@ -128,6 +128,38 @@ case "$phase" in
         prerequisite=040_buyer_context.sql
         migrations=(041_add_suppliers_after_rfq.sql 042_agent_reports.sql)
         ;;
+    clarifications)
+        prerequisite=042_agent_reports.sql
+        migrations=(043_supplier_clarifications.sql)
+        ;;
+    offer-to-quote)
+        prerequisite=043_supplier_clarifications.sql
+        migrations=(044_offer_to_quote.sql)
+        ;;
+    agent-rfq-ninja)
+        prerequisite=044_offer_to_quote.sql
+        migrations=(045_agent_rfq_invoice_ninja.sql)
+        ;;
+    rfq-draft-retry)
+        prerequisite=045_agent_rfq_invoice_ninja.sql
+        migrations=(046_rfq_draft_retry.sql)
+        ;;
+    reject-over-target)
+        prerequisite=046_rfq_draft_retry.sql
+        migrations=(047_reject_over_target_offers.sql)
+        ;;
+    finder-model-fallback)
+        prerequisite=047_reject_over_target_offers.sql
+        migrations=(048_finder_model_fallback.sql)
+        ;;
+    act-on-latest-mail)
+        prerequisite=048_finder_model_fallback.sql
+        migrations=(049_act_on_latest_mail.sql)
+        ;;
+    over-target-end)
+        prerequisite=049_act_on_latest_mail.sql
+        migrations=(050_over_target_end.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

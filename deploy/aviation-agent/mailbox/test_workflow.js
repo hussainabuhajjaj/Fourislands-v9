@@ -22,7 +22,8 @@ assert.deepEqual(requests.filter(n => n.parameters.method === 'POST').map(n => n
 // Headers: the address inside angle brackets, lowercased; bulk by unsubscribe header or Gmail category.
 const message = {id: 'm1', threadId: 't1', labelIds: ['INBOX'], payload: {headers: [
   {name: 'From', value: 'Buyer <Buyer@Example.com>'}, {name: 'Subject', value: 'Re: PN 123'}]}};
-assert.deepEqual(run('read_headers.js', message).json, {id: 'm1', thread: 't1', sender: 'buyer@example.com', subject: 'Re: PN 123', bulk: false});
+assert.deepEqual(run('read_headers.js', message).json, {id: 'm1', thread: 't1', sender: 'buyer@example.com', subject: 'Re: PN 123', bulk: false, received: null});
+assert.equal(run('read_headers.js', {...message, internalDate: '1796850000000'}).json.received, '2026-12-09T21:00:00.000Z', 'Gmail receipt time');
 message.labelIds.push('CATEGORY_PROMOTIONS');
 assert.equal(run('read_headers.js', message).json.bulk, true);
 

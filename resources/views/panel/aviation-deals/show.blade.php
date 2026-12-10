@@ -33,6 +33,20 @@
                 <div><strong>Next step</strong>{{ $stage[1] }}</div>
             </div>
         @endif
+        @if (in_array($deal->status, ['new', 'needs_review', 'sourcing', 'rfq_sent', 'quotes_received', 'quoted'], true))
+            {{-- The buyer said no, or the part cannot be supplied: the operator ends the deal. --}}
+            <form method="POST" action="{{ route('panel.aviation-deals.close', $deal->id) }}" class="form-inline mb-3">
+                @csrf
+                <label class="sr-only" for="close-reason">Reason for closing deal {{ $deal->id }} as lost</label>
+                <input id="close-reason" name="reason" class="form-control form-control-sm mr-2" required minlength="3" maxlength="300"
+                    placeholder="Reason, e.g. buyer declined our price" aria-describedby="close-help">
+                <button type="submit" class="btn btn-outline-danger btn-sm">Close as lost</button>
+                <small id="close-help" class="fi-muted ml-2">Final: the agents stop working on this deal.</small>
+                @if ($errors->close->any())
+                    <span class="text-danger ml-2" role="alert">{{ $errors->close->first() }}</span>
+                @endif
+            </form>
+        @endif
         <dl class="fi-facts">
             @foreach (['Buyer email' => $deal->buyer_email, 'Certificates' => $deal->certificates, 'Also accepts' => implode(', ', $terms['alternates']), 'Urgency' => $terms['aog'] ? 'AOG' : '', 'Source' => $deal->source, 'Reference' => $deal->reference] as $label => $value)
                 <div><dt>{{ $label }}</dt><dd><bdi>{{ $value ?: '—' }}</bdi></dd></div>
@@ -320,6 +334,12 @@
                             <td data-label="Valid until">{{ $offer->valid_until ?: '—' }}</td>
                             <td data-label="Review">
                                 {{ $offer->review_reasons ?: 'No parser flags' }}
+                                @if (str_contains((string) $offer->review_reasons, 'colleague_address'))
+                                    <form class="mt-2" method="POST" action="{{ route('panel.aviation-deals.offers.accept-sender', [$deal->id, $offer->id]) }}">
+                                        @csrf
+                                        <button type="submit" class="btn btn-outline-secondary btn-sm">Accept sender for this supplier</button>
+                                    </form>
+                                @endif
                                 @if ($canPrice && ! $offer->review_reasons && $offer->currency)
                                     @php($editingOffer = old('offer_id') == $offer->id && $errors->pricing->any())
                                     <details class="mt-2" @if($editingOffer) open @endif>

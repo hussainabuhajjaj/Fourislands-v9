@@ -387,6 +387,20 @@ final class AviationDealController extends Controller
             ->with('marketplace_saved', 'Buyer quote version '.$quote->version.' is ready for review.');
     }
 
+    public function acceptOfferSender(Request $request, int $deal, int $offer): RedirectResponse
+    {
+        $result = DB::connection('aviation')->selectOne(
+            'SELECT aviation.accept_offer_sender(?, ?, ?) AS id',
+            [$deal, $offer, 'admin:'.$request->user('admin')->getAuthIdentifier()],
+        );
+        if ($result?->id === null) {
+            return back()->withErrors(['quote' => 'This offer has no sender to accept.'], 'pricing');
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)
+            ->with('marketplace_saved', 'Sender accepted for this offer.');
+    }
+
     public function approveBuyerQuote(Request $request, int $deal, int $quote): RedirectResponse
     {
         $result = DB::connection('aviation')->selectOne(
@@ -433,6 +447,18 @@ final class AviationDealController extends Controller
 
         return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved',
             'RFQ #'.$rfq.' marked as declined. When every seller has declined, the supplier finder searches for more.');
+    }
+
+    public function closeLost(Request $request, int $deal): RedirectResponse
+    {
+        $reason = $request->validate(['reason' => 'required|string|min:3|max:300'])['reason'];
+        $closed = DB::connection('aviation')->selectOne('SELECT aviation.close_deal_lost(?, ?, ?) AS id',
+            [$deal, $reason, 'admin:'.$request->user('admin')->getAuthIdentifier()]);
+        if ($closed?->id === null) {
+            return back()->withErrors(['close' => 'Only an open deal before the buyer PO can be closed as lost.'], 'close');
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved', 'Deal #'.$deal.' closed as lost.');
     }
 
     public function findSuppliers(Request $request, int $deal): RedirectResponse

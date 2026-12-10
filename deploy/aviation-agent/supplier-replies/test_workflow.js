@@ -12,7 +12,9 @@ assert.deepEqual(['paused', 'shadow', 'draft', 'send'].map(mode => allowed({mode
 assert.deepEqual(next('Restore Trigger Input'), ['Claim Supplier Replies']);
 assert.deepEqual(next('Check Reply'), ['Record Reply']);
 assert.deepEqual(workflow.nodes.filter(n => /drafts|\/send|modify/.test(n.parameters.url ?? '')).map(n => n.name),
-  ['Create Follow-up Draft'], 'only drafts, never sends');
+  ['Create Follow-up Draft', 'Create Chase Draft'], 'only drafts, never sends');
+assert.deepEqual(next('Chases Restore Trigger Input'), ['Claim Chases']);
+assert.deepEqual(next('Buyer Quotes Restore Trigger Input'), ['Claim Buyer Quotes']);
 assert.deepEqual(next('Follow-ups Restore Trigger Input'), ['Claim Follow-ups']);
 assert.deepEqual(next('Create Follow-up Draft'), ['Record Follow-up Draft']);
 // n8n ends an expression at the first "}}": the request body may hold only its own opening and closing pair.
@@ -54,11 +56,11 @@ const check = (content, text = mail.text) => new Function('$json', '$', read('ch
   {choices: [{finish_reason: 'stop', message: {content: JSON.stringify(content)}}]},
   () => ({item: {json: {...mail, text}}})).json;
 const multiflight = {outcome: 'quote', decline: null, unit_price: '8695.00', currency: 'USD', price_basis: null,
-  condition: null, certificates: [], lead_time: '60-90 days', quantity_available: null, moq: null,
+  condition: null, certificates: [], lead_time: '60-90 days', validity: null, quantity_available: null, moq: null,
   note: 'Asks for aircraft details to confirm, or if needed sooner.'};
 const read1 = check(multiflight);
 assert.deepEqual(read1.reply, {outcome: 'quote', decline: null, price: '8695.00', currency: 'USD', price_basis: null,
-  condition: null, certificates: [], lead_time_days: 90, quantity_available: null, moq: null,
+  condition: null, certificates: [], lead_time_days: 90, valid_days: null, quantity_available: null, moq: null,
   note: 'Asks for aircraft details to confirm, or if needed sooner.'});
 assert.equal(read1.sender, 'dept.stores@multiflight.example');
 
@@ -73,6 +75,16 @@ const full = check({...multiflight, unit_price: '4,100.00', condition: 'OH', cer
 assert.deepEqual([full.price, full.condition, full.certificates, full.price_basis, full.quantity_available, full.currency,
   full.lead_time_days], ['4100.00', 'OH', ['FAA 8130-3'], 'each', 2, 'USD', 21]);
 assert.deepEqual(check({...multiflight, outcome: 'declined', decline: 'no_stock', unit_price: null}, 'Sorry, no stock.').reply.decline, 'no_stock');
+assert.equal(check({...multiflight, outcome: 'final_offer', unit_price: null}, 'The price already quoted will be our final offer.').reply.outcome,
+  'final_offer', 'a final price is passed on, not dropped to other');
+
+// Multiflight's answer to our follow-up: terms without the price, kept for SQL to complete the earlier offer.
+const clarified = check({...multiflight, outcome: 'other', unit_price: null, currency: null, price_basis: 'each', condition: 'NE',
+  certificates: ['8130-3'], lead_time: null, validity: '30 days', note: null},
+  'Hello,\nThis is price each, New condition, with 8130-3 quote valid for 30 days.\nRegards,').reply;
+assert.deepEqual([clarified.price, clarified.price_basis, clarified.condition, clarified.certificates, clarified.valid_days],
+  [null, 'each', 'NE', ['8130-3'], 30]);
+assert.equal(check({...multiflight, validity: '30 days'}).reply.valid_days, null, 'validity not written is dropped');
 
 const failed = new Function('$json', '$', read('check_reply.js'))({error: {message: 'rate limit'}},
   () => ({item: {json: mail}})).json;
@@ -93,5 +105,31 @@ assert.equal(followUp([{name: 'From', value: 'not an address'}]).draft, null, 'n
 const recordDraft = new Function('$json', '$', 'return ' + workflow.nodes.find(n => n.name === 'Record Follow-up Draft')
   .parameters.options.queryReplacement.slice(3, -2));
 assert.deepEqual(recordDraft({id: 'r-1'}, () => ({item: {json: {gmail_id: 'g1'}}})), ['g1', 'r-1']);
+
+// A chase goes to the RFQ's supplier (not to us, who wrote the RFQ), in our RFQ's thread.
+const chaseCode = workflow.nodes.find(n => n.name === 'Build Chase').parameters.jsCode;
+const chased = new Function('$json', '$', chaseCode)({threadId: 'rfq-thread', payload: {headers: [
+  {name: 'From', value: 'Sales <sales@fourislands.example>'}, {name: 'Subject', value: 'RFQ 11 - 1221235-17'},
+  {name: 'Message-ID', value: '<rfq@mail>'}]}},
+  name => { assert.equal(name, 'Claim Chases');
+    return {item: {json: {rfq_id: 11, supplier_email: 'sales@baspartsales.example', body: 'Hello,\nFollowing up.'}}}; }).json;
+assert.equal(chased.rfq_id, 11);
+const chaseMime = Buffer.from(chased.draft.message.raw, 'base64url').toString();
+assert.match(chaseMime, /^To: sales@baspartsales\.example\r\n/);
+assert.match(chaseMime, /In-Reply-To: <rfq@mail>\r\n/);
+assert.equal(chased.draft.message.threadId, 'rfq-thread');
+
+// The buyer quote request matches Laravel's strict validation: numbers, not the strings Postgres returns for bigint.
+const priceBody = workflow.nodes.find(n => n.name === 'Price Buyer Quote').parameters.jsonBody;
+assert.equal(priceBody.split('}}').length, 2);
+assert.deepEqual(JSON.parse(new Function('$json', 'return ' + priceBody.slice(3, -2))(
+  {deal_id: '10', supplier_quote_id: '2', request_key: 'auto-offer-2', quote_currency: 'USD', currency_places: 2})),
+  {deal_id: 10, supplier_quote_id: 2, request_key: 'auto-offer-2', quote_currency: 'USD', currency_places: 2});
+const recordQuote = new Function('$json', '$', 'return ' + workflow.nodes.find(n => n.name === 'Record Buyer Quote')
+  .parameters.options.queryReplacement.slice(3, -2));
+const claimQuote = () => ({item: {json: {supplier_quote_id: '2'}}});
+assert.deepEqual(recordQuote({id: 7}, claimQuote), ['2', 7, null]);
+assert.deepEqual(recordQuote({error: {message: 'The selected quote requires review.'}}, claimQuote),
+  ['2', null, 'The selected quote requires review.']);
 
 console.log('Supplier reply reader gate, quoted-text cut and checks verified.');

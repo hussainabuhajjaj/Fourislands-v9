@@ -12,6 +12,9 @@
     ];
     $humanize = fn ($value) => ucfirst(str_replace('_', ' ', (string) $value));
     $messageType = fn ($type) => ['supplier_rfq' => 'Supplier RFQ'][$type] ?? $humanize($type);
+    $nextStep = fn ($deal) => $deal->next_step ?? $stages[$deal->status][1] ?? '—';
+    // Deals with a draft are already listed by their draft.
+    $todo = array_filter($deals, fn ($deal) => $deal->pending_approvals == 0 && str_starts_with($nextStep($deal), 'You:'));
 @endphp
 
 @section('content')
@@ -33,11 +36,11 @@
 <section class="mb-4" aria-labelledby="board-decisions">
     <div class="fi-head">
         <div>
-            <h2 id="board-decisions">Waiting for you ({{ count($approvals) }})</h2>
-            <p>Check the Gmail draft, then approve or reject it. Each decision is final.</p>
+            <h2 id="board-decisions">Waiting for you ({{ count($approvals) + count($todo) }})</h2>
+            <p>Check each Gmail draft, then approve or reject it. Each decision is final. Deals below the drafts need you on the deal page.</p>
         </div>
     </div>
-    @if ($approvals)
+    @if ($approvals || $todo)
         <div class="fi-approvals">
             @foreach ($approvals as $approval)
                 <article class="fi-approval">
@@ -59,6 +62,17 @@
                                 <button type="submit" class="btn {{ $class }}" aria-label="{{ $label }} {{ $messageType($approval->message_type) }} for deal {{ $approval->deal_id }}">{{ $label }}</button>
                             </form>
                         @endforeach
+                    </div>
+                </article>
+            @endforeach
+            @foreach ($todo as $deal)
+                <article class="fi-approval">
+                    <div class="fi-approval__main">
+                        <div class="fi-approval__what">{{ \Illuminate\Support\Str::after($nextStep($deal), 'You: ') }}</div>
+                        <div class="fi-approval__meta"><bdi>{{ $deal->part_number }}</bdi> · Deal #{{ $deal->id }} · {{ $stages[$deal->status][0] ?? $humanize($deal->status) }}</div>
+                    </div>
+                    <div class="fi-approval__actions">
+                        <a class="btn btn-primary" href="{{ route('panel.aviation-deals.show', $deal->id) }}" aria-label="Open deal {{ $deal->id }}">Open deal</a>
                     </div>
                 </article>
             @endforeach
@@ -90,7 +104,7 @@
                                 <span class="badge badge-warning">{{ $deal->pending_approvals }} waiting</span>
                             @endif
                         </td>
-                        <td data-label="Next step">{{ $stages[$deal->status][1] ?? '—' }}</td>
+                        <td data-label="Next step">{{ $nextStep($deal) }}</td>
                         <td data-label="Last action">
                             @if ($deal->last_action)
                                 {{ $humanize($deal->last_action) }}

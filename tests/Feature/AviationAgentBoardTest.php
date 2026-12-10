@@ -19,6 +19,14 @@ class AviationAgentBoardTest extends TestCase
         $aviation->shouldReceive('select')->with('SELECT * FROM aviation.panel_agent_board()')->once()->andReturn([(object) [
             'id' => 9, 'part_number' => 'TEST-PN-0001', 'buyer_company' => 'Synthetic Buyer', 'status' => 'rfq_sent',
             'last_action' => 'supplier_rfq_send_verified', 'last_actor' => 'admin:1', 'last_at' => '2026-12-01 15:27', 'pending_approvals' => 1,
+            'next_step' => null,
+        ], (object) [
+            'id' => 10, 'part_number' => 'TEST-PN-0002', 'buyer_company' => 'Synthetic Buyer', 'status' => 'quoted',
+            'last_action' => 'buyer_target_waived', 'last_actor' => 'agent:supplier_finder', 'last_at' => '2026-12-02 10:00',
+            'pending_approvals' => 0, 'next_step' => 'Buyer: answer our best price; the agent closes the deal as lost after 7 days without a reply',
+        ], (object) [
+            'id' => 11, 'part_number' => 'TEST-PN-0003', 'buyer_company' => 'Synthetic Buyer', 'status' => 'needs_review',
+            'last_action' => null, 'last_actor' => null, 'last_at' => null, 'pending_approvals' => 0, 'next_step' => null,
         ]]);
         $aviation->shouldReceive('select')->with('SELECT * FROM aviation.panel_pending_approvals()')->once()->andReturn([(object) [
             'id' => 4, 'deal_id' => 9, 'part_number' => 'TEST-PN-0001', 'message_type' => 'intake_acknowledgement',
@@ -29,9 +37,11 @@ class AviationAgentBoardTest extends TestCase
 
         $this->actingAs($this->admin(), 'admin')->withoutMiddleware(PermissionMiddleware::class)
             ->get('/panel/aviation-deals/board')->assertOk()
-            ->assertSee('Waiting for you (1)')->assertSee('Intake acknowledgement')
+            ->assertSee('Waiting for you (2)')->assertSee('Intake acknowledgement')
+            ->assertSeeInOrder(['review the request details', 'TEST-PN-0003', 'Deal #11 · Needs your review', 'Open deal'])
             ->assertSee('#drafts/r-123', false)->assertSee('/panel/aviation-deals/approvals/4/decide', false)
             ->assertSee('Supplier rfq send verified')->assertSee('Wait for supplier offers and follow up')
+            ->assertSee('Buyer: answer our best price')
             ->assertSee('1 waiting')->assertSee('Agents are <strong>shadow</strong>', false);
     }
 

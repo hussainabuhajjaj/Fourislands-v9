@@ -351,9 +351,23 @@ final class InvoiceNinjaQuotes
             throw new InvalidArgumentException('Invalid quote invitation.');
         }
 
+        return $this->pdf("/api/v1/quote/{$invitationKey}/download");
+    }
+
+    public function downloadSupplierRfqPdf(string $externalId): string
+    {
+        if (! $this->validId($externalId)) {
+            throw new InvalidArgumentException('Invalid Invoice Ninja RFQ reference.');
+        }
+
+        return $this->pdf("/api/v1/rfqs/{$externalId}/download");
+    }
+
+    private function pdf(string $path): string
+    {
         $response = $this->request()->accept('application/pdf')
             ->timeout(30)->withOptions(['stream' => true])
-            ->get("/api/v1/quote/{$invitationKey}/download");
+            ->get($path);
         $body = $response->toPsrResponse()->getBody();
 
         try {
@@ -371,7 +385,7 @@ final class InvoiceNinjaQuotes
         }
 
         if (! $this->validPdf($pdf)) {
-            throw new RuntimeException('Invoice Ninja returned an invalid or oversized quote PDF.');
+            throw new RuntimeException('Invoice Ninja returned an invalid or oversized PDF.');
         }
 
         return $pdf;

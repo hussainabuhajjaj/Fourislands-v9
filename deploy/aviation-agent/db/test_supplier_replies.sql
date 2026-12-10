@@ -20,9 +20,9 @@ BEGIN
     UPDATE rfqs SET sent_at = now(), status = 'sent' WHERE id = fixture_rfq.id;
     -- What the mailbox agent (029) leaves behind for supplier mail.
     INSERT INTO email_messages (gmail_id, thread_id, category, deal_id, processed) VALUES
-        ('sr-flagged', 't-sr', 'supplier_mail', fixture.id, true), ('sr-clean', 't-sr', 'supplier_mail', fixture.id, true),
-        ('sr-ask', 't-sr', 'supplier_mail', fixture.id, true), ('sr-stranger', 't-sr', 'supplier_mail', fixture.id, true),
-        ('sr-buyer', 't-sr', 'buyer_mail', fixture.id, true);
+        ('sr-flagged', 't-sr-flagged', 'supplier_mail', fixture.id, true), ('sr-clean', 't-sr-clean', 'supplier_mail', fixture.id, true),
+        ('sr-ask', 't-sr-ask', 'supplier_mail', fixture.id, true), ('sr-stranger', 't-sr-stranger', 'supplier_mail', fixture.id, true),
+        ('sr-buyer', 't-sr-buyer', 'buyer_mail', fixture.id, true);
 
     -- Nothing is claimed while agents are paused or in shadow mode; each supplier message once.
     ASSERT aviation.set_agent_control('shadow', NULL, 'admin:1') = 'shadow';
@@ -33,41 +33,58 @@ BEGIN
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_replies(10));
 
     -- A price with open terms (like "$8695.00, ETA 60-90 days, please supply aircraft details") is recorded but flagged.
-    ASSERT aviation.record_supplier_reply_reading('sr-flagged', 't-sr', ' Supplier@Example.test ', quote, NULL) = 'quote_needs_review';
+    ASSERT aviation.record_supplier_reply_reading('sr-flagged', 't-sr-flagged', ' Supplier@Example.test ', quote, NULL) = 'quote_needs_review';
     SELECT q.* INTO STRICT offer FROM supplier_quotes q JOIN supplier_reply_reviews v ON v.quote_id = q.id WHERE v.gmail_id = 'sr-flagged';
     ASSERT offer.price = 8695.00 AND offer.currency = 'USD' AND offer.lead_time_days = 90 AND offer.confidence = 0, offer::text;
     ASSERT offer.review_reasons = '{price_basis,condition,certificates,supplier_note}', offer.review_reasons::text;
     ASSERT (SELECT review_reasons LIKE '%Supplier: asks for aircraft details%' FROM aviation.panel_supplier_offers(fixture.id) WHERE id = offer.id);
     ASSERT (SELECT category FROM email_messages WHERE gmail_id = 'sr-flagged') = 'supplier_quote';
     ASSERT (SELECT status FROM deals WHERE id = fixture.id) = 'rfq_sent', 'a flagged offer does not advance the deal';
-    ASSERT aviation.record_supplier_reply_reading('sr-flagged', 't-sr', 'supplier@example.test', quote, NULL) IS NULL, 'read once';
+    ASSERT aviation.record_supplier_reply_reading('sr-flagged', 't-sr-flagged', 'supplier@example.test', quote, NULL) IS NULL, 'read once';
 
     -- A complete offer in an accepted alternate condition advances the deal and can be priced.
-    ASSERT aviation.record_supplier_reply_reading('sr-clean', 't-sr', 'supplier@example.test', quote
+    ASSERT aviation.record_supplier_reply_reading('sr-clean', 't-sr-clean', 'supplier@example.test', quote
         || '{"price":"4100","price_basis":"each","condition":"SV","certificates":["FAA 8130-3"],"quantity_available":2,"note":null}',
         NULL) = 'quote';
     ASSERT (SELECT status FROM deals WHERE id = fixture.id) = 'quotes_received';
     ASSERT (SELECT status FROM rfqs WHERE id = fixture_rfq.id) = 'quoted';
 
+    -- "Our price is final" keeps the latest offer and asks nothing more (049); the reader takes a thread oldest first.
+    INSERT INTO email_messages (gmail_id, thread_id, category, deal_id, processed, received_at) VALUES
+        ('sr-final2', 't-sr-final', 'supplier_mail', fixture.id, true, now() - interval '1 hour'),
+        ('sr-final', 't-sr-final', 'supplier_mail', fixture.id, true, now() - interval '2 hours');
+    ASSERT (SELECT array_agg(gmail_id) FROM aviation.claim_supplier_replies(10)) = '{sr-final}', 'oldest in the thread first';
+    ASSERT aviation.record_supplier_reply_reading('sr-final', 't-sr-final', 'supplier@example.test',
+        '{"outcome":"final_offer","note":"The price already quoted will be our final offer."}', NULL) = 'final_offer';
+    ASSERT (SELECT quote_id FROM supplier_reply_reviews WHERE gmail_id = 'sr-final')
+        = (SELECT quote_id FROM supplier_reply_reviews WHERE gmail_id = 'sr-clean'), 'the latest offer stands';
+    ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_follow_ups(10) f WHERE f.gmail_id = 'sr-final'), 'no new price request';
+    ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_reply_recorded' AND input->>'gmail_id' = 'sr-final');
+    ASSERT (SELECT array_agg(gmail_id) FROM aviation.claim_supplier_replies(10)) = '{sr-final2}', 'then the newer one';
+    ASSERT aviation.record_supplier_reply_reading('sr-final2', 't-sr-final', 'supplier@example.test', '{"outcome":"other"}', NULL) = 'needs_review';
+    UPDATE supplier_reply_reviews SET follow_up_claimed_at = NULL WHERE follow_up_draft_id IS NULL;  -- the checks below claim them
+
     -- A question waits for the operator; a sender without an RFQ on the deal is not recorded.
-    ASSERT aviation.record_supplier_reply_reading('sr-ask', 't-sr', 'supplier@example.test',
+    ASSERT aviation.record_supplier_reply_reading('sr-ask', 't-sr-ask', 'supplier@example.test',
         '{"outcome":"question","note":"which aircraft?"}', NULL) = 'needs_review';
-    ASSERT aviation.record_supplier_reply_reading('sr-stranger', 't-sr', 'other@elsewhere.test', quote, NULL) = 'not_eligible';
+    ASSERT aviation.record_supplier_reply_reading('sr-stranger', 't-sr-stranger', 'other@elsewhere.test', quote, NULL) = 'not_eligible';
     ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_reply_needs_review' AND input->>'gmail_id' = 'sr-ask');
+    ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_reply_needs_review' AND input->>'gmail_id' = 'sr-stranger'),
+        'a sender without an RFQ reaches the operator (049)';
     ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_reply_recorded' AND input->>'gmail_id' = 'sr-clean');
 
     -- A colleague at the supplier's company may answer: same domain, exactly one open RFQ there; flagged for the operator.
     UPDATE rfqs SET status = 'sent' WHERE id = fixture_rfq.id;
-    INSERT INTO email_messages VALUES ('sr-colleague2', 't-sr', 'supplier_mail', fixture.id, true);
+    INSERT INTO email_messages VALUES ('sr-colleague2', 't-sr-colleague2', 'supplier_mail', fixture.id, true);
     PERFORM aviation.claim_supplier_replies(10);
-    ASSERT aviation.record_supplier_reply_reading('sr-colleague2', 't-sr', 'stores@example.test', quote, NULL) = 'quote_needs_review';
+    ASSERT aviation.record_supplier_reply_reading('sr-colleague2', 't-sr-colleague2', 'stores@example.test', quote, NULL) = 'quote_needs_review';
     ASSERT (SELECT 'colleague_address' = ANY (q.review_reasons) FROM supplier_quotes q JOIN supplier_reply_reviews v
             ON v.quote_id = q.id WHERE v.gmail_id = 'sr-colleague2');
 
     -- Each recorded offer gets one follow-up draft: missing terms asked from the deal's own terms, then the price negotiated.
-    INSERT INTO email_messages VALUES ('sr-high', 't-sr', 'supplier_mail', fixture.id, true);
+    INSERT INTO email_messages VALUES ('sr-high', 't-sr-high', 'supplier_mail', fixture.id, true);
     PERFORM aviation.claim_supplier_replies(10);
-    ASSERT aviation.record_supplier_reply_reading('sr-high', 't-sr', 'supplier@example.test', quote
+    ASSERT aviation.record_supplier_reply_reading('sr-high', 't-sr-high', 'supplier@example.test', quote
         || '{"price":"5000","price_basis":"each","condition":"NE","certificates":["8130-3"],"note":null}', NULL) = 'quote';
     ASSERT aviation.set_agent_control('shadow', NULL, 'admin:1') = 'shadow';
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_follow_ups(10));
@@ -103,7 +120,10 @@ BEGIN
     ASSERT aviation.set_agent_control('shadow', NULL, 'admin:1') = 'shadow';
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_buyer_context(10));
     ASSERT aviation.set_agent_control('draft', NULL, 'admin:1') = 'draft';
-    ASSERT (SELECT array_agg(gmail_id ORDER BY gmail_id) FROM aviation.claim_buyer_context(10)) @> '{bc-1,bc-2,bc-3}';
+    -- One buyer message per deal per run, oldest first (049).
+    ASSERT (SELECT count(*) FROM aviation.claim_buyer_context(10) c WHERE c.deal_id = fixture.id) = 1;
+    WHILE EXISTS (SELECT FROM aviation.claim_buyer_context(10)) LOOP END LOOP;  -- other fixture buyer mail first
+    ASSERT (SELECT count(*) FROM buyer_context_reviews WHERE gmail_id IN ('bc-1', 'bc-2', 'bc-3')) = 3;
     ASSERT aviation.record_buyer_context('bc-1', '{"aircraft":null,"target_price":"99","currency":"USD","price_basis":null}', NULL)
         = CASE WHEN fixture.qty = 1 THEN 'recorded' ELSE 'nothing' END, 'no basis counts only for one unit';
     ASSERT aviation.record_buyer_context('bc-2', '{"aircraft":" Cessna  210 ","target_price":"8416","currency":"usd","price_basis":"each"}', NULL) = 'recorded';
@@ -123,15 +143,48 @@ BEGIN
     ASSERT aviation.supplier_follow_up_body('sr-high') LIKE '%lower offer of USD 4100%', 'already under target: competing offer';
     UPDATE deals SET buyer_target_currency = 'EUR' WHERE id = fixture.id;
     ASSERT aviation.supplier_follow_up_body('sr-flagged') LIKE '%best price%', 'a target in another currency is not used';
+    UPDATE deals SET buyer_target_currency = 'USD' WHERE id = fixture.id;
+
+    -- A reply without a price that answers our questions completes the supplier's latest offer and gets its own follow-up.
+    INSERT INTO email_messages VALUES ('sr-open', 't-sr-open', 'supplier_mail', fixture.id, true),
+        ('sr-thanks', 't-sr-thanks', 'supplier_mail', fixture.id, true), ('sr-clarify', 't-sr-clarify', 'supplier_mail', fixture.id, true),
+        ('sr-open2', 't-sr-open2', 'supplier_mail', fixture.id, true), ('sr-total', 't-sr-total', 'supplier_mail', fixture.id, true);
+    PERFORM aviation.claim_supplier_replies(10);
+    ASSERT aviation.record_supplier_reply_reading('sr-open', 't-sr-open', 'supplier@example.test', quote, NULL) = 'quote_needs_review';
+    ASSERT aviation.record_supplier_reply_reading('sr-thanks', 't-sr-thanks', 'supplier@example.test',
+        '{"outcome":"other","certificates":[],"note":null}', NULL) = 'needs_review', 'no terms, nothing to update';
+    ASSERT aviation.record_supplier_reply_reading('sr-clarify', 't-sr-clarify', 'supplier@example.test',
+        '{"outcome":"other","price":null,"price_basis":"each","condition":"NE","certificates":["8130-3"],"valid_days":30,"note":null}',
+        NULL) = 'quote', 'every flag answered';
+    SELECT q.* INTO STRICT offer FROM supplier_quotes q JOIN supplier_reply_reviews v ON v.quote_id = q.id WHERE v.gmail_id = 'sr-open';
+    ASSERT (SELECT quote_id FROM supplier_reply_reviews WHERE gmail_id = 'sr-clarify') = offer.id, 'same offer, no new one';
+    ASSERT offer.price = 8695.00 AND offer.condition = 'NE' AND offer.certs_offered = '{8130-3}' AND offer.review_reasons = '{}'
+        AND offer.supplier_note IS NULL AND offer.lead_time_days = 90 AND offer.confidence = 1, offer::text;
+    ASSERT offer.valid_until BETWEEN now() + interval '29 days' AND now() + interval '31 days', offer.valid_until::text;
+    ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_reply_recorded' AND input->>'gmail_id' = 'sr-clarify'
+                   AND (output->>'clarified')::boolean);
+    ASSERT (SELECT array_agg(gmail_id) FROM aviation.claim_supplier_follow_ups(10)) @> '{sr-clarify}';
+    ASSERT aviation.supplier_follow_up_body('sr-clarify') LIKE
+        E'%(RFQ ' || fixture_rfq.id || E').\n\nTo proceed, we need a price of USD 7318.26 per unit or lower. Can you meet it?%',
+        aviation.supplier_follow_up_body('sr-clarify');
+    -- A total for the whole quantity becomes a unit price; an unaccepted condition stays flagged.
+    ASSERT aviation.record_supplier_reply_reading('sr-open2', 't-sr-open2', 'supplier@example.test', quote || '{"price":"9000"}', NULL)
+        = 'quote_needs_review';
+    ASSERT aviation.record_supplier_reply_reading('sr-total', 't-sr-total', 'supplier@example.test',
+        '{"outcome":"quote","price":null,"price_basis":"total","condition":"AR","certificates":[],"note":null}', NULL)
+        = 'quote_needs_review';
+    SELECT q.* INTO STRICT offer FROM supplier_quotes q JOIN supplier_reply_reviews v ON v.quote_id = q.id WHERE v.gmail_id = 'sr-total';
+    ASSERT offer.price = round(9000::numeric / fixture.qty, 4), offer::text;
+    ASSERT offer.review_reasons = '{certificates,condition_not_accepted}', offer.review_reasons::text;
 
     -- A decline closes the RFQ the same way the panel's "Seller declined" does; bad numbers are never cast.
     UPDATE rfqs SET status = 'sent' WHERE id = fixture_rfq.id;
-    INSERT INTO email_messages VALUES ('sr-decline', 't-sr', 'supplier_mail', fixture.id, true),
-        ('sr-junk', 't-sr', 'supplier_mail', fixture.id, true);
+    INSERT INTO email_messages VALUES ('sr-decline', 't-sr-decline', 'supplier_mail', fixture.id, true),
+        ('sr-junk', 't-sr-junk', 'supplier_mail', fixture.id, true);
     PERFORM aviation.claim_supplier_replies(10);
-    ASSERT aviation.record_supplier_reply_reading('sr-junk', 't-sr', 'supplier@example.test',
+    ASSERT aviation.record_supplier_reply_reading('sr-junk', 't-sr-junk', 'supplier@example.test',
         quote || '{"lead_time_days":"soon","moq":"-1","quantity_available":"two"}', NULL) = 'quote_needs_review';
-    ASSERT aviation.record_supplier_reply_reading('sr-decline', 't-sr', 'supplier@example.test',
+    ASSERT aviation.record_supplier_reply_reading('sr-decline', 't-sr-decline', 'supplier@example.test',
         '{"outcome":"declined","decline":"no_stock"}', NULL) = 'declined';
     ASSERT (SELECT status FROM rfqs WHERE id = fixture_rfq.id) = 'out_of_stock';
 END

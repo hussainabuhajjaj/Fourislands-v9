@@ -14,6 +14,12 @@ assert.deepEqual(next('Has Search'), ['Find Suppliers'], 'an empty claim never r
 assert.deepEqual(next('Is Candidate'), ['Fetch Page']);
 assert.deepEqual(next('Is Candidate', 1), ['Summarize Search'], 'finishing runs after every candidate');
 assert.deepEqual(next('Check Page'), ['Page Passed']);
+const fetchPage = workflow.nodes.find(n => n.name === 'Fetch Page').parameters;
+assert.match(fetchPage.headerParameters.parameters.find(h => h.name === 'User-Agent').value, /^Mozilla\/5\.0 /, 'pages see a browser');
+const findBody = workflow.nodes.find(n => n.name === 'Find Suppliers').parameters.jsonBody;
+const pickModel = new Function('$json', 'return ' + /model: ([^,]+),/.exec(findBody)[1]);
+assert.equal(pickModel({model: 'small'}), 'gpt-4.1-mini', 'searches start on the small model');
+assert.equal(pickModel({model: 'large'}), 'gpt-4.1', 'an empty search is retried on the large model');
 assert.deepEqual(next('Page Passed'), ['Record Suggestion'], 'only a page that passed is recorded');
 assert.equal(workflow.connections['Page Passed'].main[1], undefined, 'a dropped candidate goes nowhere');
 assert.deepEqual(next('Summarize Search'), ['Finish Search']);
