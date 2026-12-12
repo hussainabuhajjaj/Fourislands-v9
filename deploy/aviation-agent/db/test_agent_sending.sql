@@ -13,6 +13,7 @@ BEGIN
 
     -- Only routine types may auto-send, and the allowlist must be addresses or @domains.
     ASSERT aviation.set_agent_send_policy('{customer_quote}', '{}', 'admin:1') IS NULL, 'prices never auto-send';
+    ASSERT aviation.set_agent_send_policy('{supplier_follow_up,supplier_chase}', '{}', 'admin:1'), 'the RFQ cycle may auto-send';
     ASSERT aviation.set_agent_send_policy('{}', '{not-an-address}', 'admin:1') IS NULL;
     ASSERT aviation.set_agent_send_policy('{intake_acknowledgement,supplier_rfq}', '{@Example.com,me@fourislands.net}', 'admin:1');
     ASSERT (SELECT recipient_allowlist FROM aviation.agent_control()) = '{@example.com,me@fourislands.net}';

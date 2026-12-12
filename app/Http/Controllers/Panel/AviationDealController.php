@@ -101,7 +101,7 @@ final class AviationDealController extends Controller
             'mode' => 'required|in:paused,shadow,draft,send',
             'reviewer_email' => 'nullable|email:rfc|max:254',
             'auto_send_types' => 'array',
-            'auto_send_types.*' => 'in:intake_acknowledgement,supplier_rfq',
+            'auto_send_types.*' => 'in:intake_acknowledgement,supplier_rfq,supplier_follow_up,supplier_chase',
             'recipient_allowlist' => ['nullable', 'string', 'max:2000'],
         ]);
         // One entry per line or comma: a full address or @domain.
