@@ -58,7 +58,7 @@ assert.deepEqual(picked, [
   {kind: 'candidate', search_id: 7, part_number: '1221235-17', company: 'Good Parts', email: 'sales@goodparts.test',
     source_url: 'https://www.goodparts.test/p/1221235-17'},
   {kind: 'finish', search_id: 7, failure: null,
-    summary: 'web search returned 6 (first 5 used); skipped 2 already listed, 1 link not https, 1 StockMarket page; 1 sent to page check'}]);
+    summary: 'The web search suggested 6 suppliers (the first 5 were used). Not used: already on this deal (2), link not https (1), StockMarket page (1). 1 went on to have their web page checked'}]);
 assert.deepEqual(pick([{error: {message: 'Incorrect API key provided: sk-proj-ab**cd'}}]),
   [{kind: 'finish', search_id: 7, failure: 'web search failed: Incorrect API key provided: [key]'}]);
 assert.deepEqual(pick([{status: 'completed', output: [{type: 'message', content: [{type: 'output_text', text: 'not json'}]}]}]),
@@ -72,9 +72,19 @@ assert.deepEqual(pick([answer([
   {company: 'Hancock', email: 'parts@hancock.test', source_url: 'https://www.hancockaviation.com/aircraft-parts/'},
 ])]).map(item => item.source_url || item.summary), ['https://bare.test/p/1221235-17',
   'https://www.hancockaviation.com/aircraft-parts/',
-  'web search returned 3; skipped 1 no valid link (links: ""); 2 sent to page check']);
+  'The web search suggested 3 suppliers. Not used: no web address (1) (it gave "" instead of a web address). 2 went on to have their web page checked']);
+const cited = answer([
+  {company: 'HEICO Repair Group', email: 'sales@heico.test', source_url: 'HEICO Repair Group | 284T0052-39: RADOME ASSY. page'},
+  {company: 'Salt River Aviation, LLC', email: 'parts@saltriver.test', source_url: 'Salt River Aviation, LLC LinkedIn post'},
+  {company: 'Nowhere', email: 'a@nowhere.test', source_url: 'Some page title'}]);
+cited.output[1].content[0].annotations = [
+  {type: 'url_citation', url: 'https://heico.test/p/284T0052-39', title: '284T0052-39: RADOME ASSY. | HEICO Repair Group'},
+  {type: 'url_citation', url: 'https://www.linkedin.com/posts/salt-river', title: 'Salt River Aviation, LLC on LinkedIn'}];
+assert.deepEqual(pick([cited]).map(item => item.source_url || item.summary), ['https://heico.test/p/284T0052-39',
+  'https://www.linkedin.com/posts/salt-river',
+  'The web search suggested 3 suppliers. Not used: no web address (1) (it gave "Some page title" instead of a web address). 2 went on to have their web page checked']);
 assert.deepEqual(pick([answer([])]),
-  [{kind: 'finish', search_id: 7, failure: null, summary: 'web search returned 0; 0 sent to page check'}]);
+  [{kind: 'finish', search_id: 7, failure: null, summary: 'The web search suggested 0 suppliers. 0 went on to have their web page checked'}]);
 
 // Only a fetched page that shows the exact part, with the email on it or on its own domain, is kept.
 const candidate = (email, url) => ({kind: 'candidate', search_id: 7, part_number: '1221235-17', company: 'Co', email, source_url: url});
@@ -92,21 +102,21 @@ const rows = [
 ];
 assert.deepEqual(check(rows), ['sales@goodparts.test', 'sales@broker.test']);
 const checked = checkAll(rows);
-assert.deepEqual(checked.map(c => c.reason), [null, null, 'email not on page or its domain', 'part number not on page',
-  'part number not on page', 'page did not load']);
+assert.deepEqual(checked.map(c => c.reason), [null, null, 'email not on the page or its website', 'part number not on the page',
+  'part number not on the page', 'page did not open']);
 
 // The note says what the web returned, what was skipped and why each page-checked candidate was dropped.
 const summarize = (finishes, checks) => new Function('$input', '$', read('summarize_search.js'))(
   {all: () => finishes.map(json => ({json}))},
   () => ({all: () => { if (!checks) throw new Error('Referenced node is unexecuted'); return checks.map(json => ({json})); }}))
   .map(i => i.json);
-assert.deepEqual(summarize([{kind: 'finish', search_id: 7, failure: null, summary: 'web search returned 6; 6 sent to page check'},
-  {kind: 'finish', search_id: 8, failure: null, summary: 'web search returned 0; 0 sent to page check'}], checked)
+assert.deepEqual(summarize([{kind: 'finish', search_id: 7, failure: null, summary: 'x6'},
+  {kind: 'finish', search_id: 8, failure: null, summary: 'The web search suggested 0 suppliers. 0 went on to have their web page checked'}], checked)
   .map(f => f.summary), [
-  'web search returned 6; 6 sent to page check; page check dropped 1 email not on page or its domain, 2 part number not on page, 1 page did not load',
-  'web search returned 0; 0 sent to page check']);
-assert.deepEqual(summarize([{kind: 'finish', search_id: 7, failure: null, summary: 'web search returned 0; 0 sent to page check'}], null)
-  .map(f => f.summary), ['web search returned 0; 0 sent to page check'], 'no page check ran');
+  'x6. Removed after checking the page: email not on the page or its website (1), part number not on the page (2), page did not open (1)',
+  'The web search suggested 0 suppliers. 0 went on to have their web page checked']);
+assert.deepEqual(summarize([{kind: 'finish', search_id: 7, failure: null, summary: 'The web search suggested 0 suppliers. 0 went on to have their web page checked'}], null)
+  .map(f => f.summary), ['The web search suggested 0 suppliers. 0 went on to have their web page checked'], 'no page check ran');
 assert.deepEqual(summarize([{kind: 'finish', search_id: 7, failure: 'web search failed: x'}], null),
   [{kind: 'finish', search_id: 7, failure: 'web search failed: x', summary: null}]);
 assert.equal(summarize([{kind: 'finish', search_id: 7, failure: null, summary: 'x'.repeat(400)}], []).map(f => f.summary)[0].length, 300);
