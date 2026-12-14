@@ -176,6 +176,10 @@ case "$phase" in
         prerequisite=053_stockmarket_digest_deals.sql
         migrations=(054_supplier_reply_marks_rfq_sent.sql)
         ;;
+    failed-send-needs-operator)
+        prerequisite=054_supplier_reply_marks_rfq_sent.sql
+        migrations=(055_failed_send_needs_operator.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

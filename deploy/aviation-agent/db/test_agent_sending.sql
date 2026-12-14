@@ -55,6 +55,10 @@ BEGIN
     ASSERT aviation.record_approval_send((SELECT id FROM approvals WHERE gmail_draft_id = 'send-rfq'), NULL, 'recipient not allowlisted') IS NOT NULL;
     UPDATE approvals SET send_claimed_at = now() - interval '1 hour' WHERE gmail_draft_id = 'send-rfq';
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_approved_sends(10)), 'failed sends are not retried';
+    -- 055: the operator sees the failure and its reason.
+    UPDATE approvals SET status = 'rejected', decided_at = now(), decided_by = 'admin:1' WHERE deal_id = fixture_deal AND status = 'pending';
+    ASSERT (SELECT next_step FROM aviation.panel_agent_board() WHERE id = fixture_deal) = 'You: an email could not be sent; the timeline says why';
+    ASSERT EXISTS (SELECT FROM aviation.panel_deal_timeline(fixture_deal, 'exceptions', 0) WHERE reference LIKE '% · recipient not allowlisted');
 
     -- A sent RFQ email marks the RFQ sent, so follow-ups and quote intake can use it.
     UPDATE rfqs SET gmail_draft_id = NULL, status = 'draft', sent_at = NULL WHERE id = fixture_rfq;
@@ -64,6 +68,7 @@ BEGIN
     ASSERT aviation.record_approval_send((SELECT id FROM approvals WHERE gmail_draft_id = 'send-rfq-2'), 'msg-rfq', NULL) IS NOT NULL;
     ASSERT (SELECT status = 'sent' AND sent_at IS NOT NULL FROM rfqs WHERE id = fixture_rfq), 'RFQ marked sent';
     ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_rfq_sent' AND input->>'rfq_id' = fixture_rfq::text);
+    ASSERT (SELECT next_step FROM aviation.panel_agent_board() WHERE id = fixture_deal) IS DISTINCT FROM 'You: an email could not be sent; the timeline says why', 'a later send clears it';
 END
 $$;
 
