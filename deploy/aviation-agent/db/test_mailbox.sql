@@ -35,6 +35,22 @@ BEGIN
     -- A supplier on the deal's RFQ; an unknown sender links nothing and logs nothing.
     SELECT * INTO r FROM aviation.link_mailbox_message('m-supplier', 't-supplier', supplier, 'Offer');
     ASSERT r.deal_id = fixture.id AND r.kind = 'supplier', r::text;
+    -- 054: the fixture RFQ was never sent by the agents; the supplier's mail shows it reached them.
+    ASSERT (SELECT bool_and(x.status = 'sent' AND x.sent_at IS NOT NULL) FROM rfqs x JOIN contacts c ON c.id = x.supplier_id
+            WHERE x.deal_id = fixture.id AND c.email = supplier), 'RFQ marked sent';
+    ASSERT (SELECT status FROM deals WHERE id = fixture.id) = 'rfq_sent';
+    ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_rfq_sent' AND actor = 'agent:mailbox' AND input->>'gmail_id' = 'm-supplier');
+    -- Back to an unsent RFQ for the colleague case below.
+    UPDATE rfqs SET status = 'draft', sent_at = NULL WHERE deal_id = fixture.id;
+    UPDATE deals SET status = 'needs_review' WHERE id = fixture.id;
+    UPDATE deals SET status = 'sourcing' WHERE id = fixture.id;
+    -- An RFQ the sender agent may still send is left for it.
+    UPDATE rfqs SET gmail_draft_id = 'd-waiting' WHERE deal_id = fixture.id;  -- queues its approval (026)
+    ASSERT EXISTS (SELECT FROM approvals WHERE gmail_draft_id = 'd-waiting' AND sent_at IS NULL AND send_error IS NULL);
+    PERFORM aviation.link_mailbox_message('m-supplier-2', 't-supplier-2', supplier, 'Offer');
+    ASSERT (SELECT bool_and(x.sent_at IS NULL) FROM rfqs x WHERE x.deal_id = fixture.id), 'waiting approval: not marked';
+    DELETE FROM approvals WHERE gmail_draft_id = 'd-waiting';
+    UPDATE rfqs SET gmail_draft_id = NULL WHERE deal_id = fixture.id;
     SELECT * INTO r FROM aviation.link_mailbox_message('m-other', 't-other', 'news@example.org', 'Weekly digest');
     ASSERT r.deal_id IS NULL AND r.kind = 'other' AND NOT r.needs_review;
     ASSERT NOT EXISTS (SELECT FROM audit_log WHERE input->>'gmail_id' = 'm-other');
