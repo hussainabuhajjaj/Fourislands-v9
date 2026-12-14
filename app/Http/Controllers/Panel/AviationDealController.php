@@ -461,6 +461,18 @@ final class AviationDealController extends Controller
         return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved', 'Deal #'.$deal.' closed as lost.');
     }
 
+    public function setBuyerEmail(Request $request, int $deal): RedirectResponse
+    {
+        $email = $request->validate(['email' => 'required|email|max:254'])['email'];
+        $saved = DB::connection('aviation')->selectOne('SELECT aviation.set_deal_buyer_email(?, ?, ?) AS id',
+            [$deal, $email, 'admin:'.$request->user('admin')->getAuthIdentifier()]);
+        if ($saved?->id === null) {
+            return back()->withErrors(['email' => 'Only a StockMarket deal still missing the buyer email can be updated here.'], 'buyer');
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved', 'Buyer email saved for deal #'.$deal.'.');
+    }
+
     public function findSuppliers(Request $request, int $deal): RedirectResponse
     {
         $search = DB::connection('aviation')->selectOne('SELECT aviation.request_supplier_search(?, ?) AS id',

@@ -164,6 +164,14 @@ case "$phase" in
         prerequisite=050_over_target_end.sql
         migrations=(051_auto_send_supplier_mail.sql)
         ;;
+    auto-approve-found)
+        prerequisite=051_auto_send_supplier_mail.sql
+        migrations=(052_auto_approve_found_suppliers.sql)
+        ;;
+    stockmarket-digest)
+        prerequisite=052_auto_approve_found_suppliers.sql
+        migrations=(053_stockmarket_digest_deals.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

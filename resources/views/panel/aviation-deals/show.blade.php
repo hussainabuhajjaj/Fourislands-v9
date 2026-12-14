@@ -47,8 +47,22 @@
                 @endif
             </form>
         @endif
+        @if (str_ends_with((string) $deal->buyer_email, '@email-needed.invalid'))
+            {{-- StockMarket digests name the buyer but not its email (053); quoting waits for it. --}}
+            <form method="POST" action="{{ route('panel.aviation-deals.buyer-email', $deal->id) }}" class="form-inline mb-3">
+                @csrf
+                <label class="mr-2" for="buyer-email">Buyer email</label>
+                <input id="buyer-email" name="email" type="email" class="form-control form-control-sm mr-2" required maxlength="254"
+                    dir="ltr" autocomplete="off" aria-describedby="buyer-email-help">
+                <button type="submit" class="btn btn-primary btn-sm">Save buyer email</button>
+                <small id="buyer-email-help" class="fi-muted ml-2">From the request on StockMarket. The agent quotes the buyer once it is set.</small>
+                @if ($errors->buyer->any())
+                    <span class="text-danger ml-2" role="alert">{{ $errors->buyer->first() }}</span>
+                @endif
+            </form>
+        @endif
         <dl class="fi-facts">
-            @foreach (['Buyer email' => $deal->buyer_email, 'Certificates' => $deal->certificates, 'Also accepts' => implode(', ', $terms['alternates']), 'Urgency' => $terms['aog'] ? 'AOG' : '', 'Source' => $deal->source, 'Reference' => $deal->reference] as $label => $value)
+            @foreach (['Buyer email' => str_ends_with((string) $deal->buyer_email, '@email-needed.invalid') ? '' : $deal->buyer_email, 'Certificates' => $deal->certificates, 'Also accepts' => implode(', ', $terms['alternates']), 'Urgency' => $terms['aog'] ? 'AOG' : '', 'Source' => $deal->source, 'Reference' => $deal->reference] as $label => $value)
                 <div><dt>{{ $label }}</dt><dd><bdi>{{ $value ?: '—' }}</bdi></dd></div>
             @endforeach
         </dl>
