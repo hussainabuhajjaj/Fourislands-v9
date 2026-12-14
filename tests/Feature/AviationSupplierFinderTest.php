@@ -25,7 +25,10 @@ class AviationSupplierFinderTest extends TestCase
         $aviation->shouldReceive('selectOne')
             ->with('SELECT aviation.set_deal_buyer_email(?, ?, ?) AS id', [10, 'buyer@fero.test', 'admin:3'])
             ->twice()->andReturn((object) ['id' => 10], (object) ['id' => null]);
-        DB::partialMock()->shouldReceive('connection')->with('aviation')->times(8)->andReturn($aviation);
+        $aviation->shouldReceive('selectOne')
+            ->with('SELECT aviation.retry_failed_send(?, ?) AS id', [14, 'admin:3'])
+            ->twice()->andReturn((object) ['id' => 14], (object) ['id' => null]);
+        DB::partialMock()->shouldReceive('connection')->with('aviation')->times(10)->andReturn($aviation);
         $admin = tap(new Admin, fn ($a) => $a->id = 3);
         $panel = $this->actingAs($admin, 'admin')->withoutMiddleware(PermissionMiddleware::class)->from('/panel/aviation-deals/10');
 
@@ -49,7 +52,11 @@ class AviationSupplierFinderTest extends TestCase
         $panel->post('/panel/aviation-deals/10/buyer-email', ['email' => 'buyer@fero.test'])->assertSessionHasErrors('email', null, 'buyer');
         $panel->post('/panel/aviation-deals/10/buyer-email', ['email' => 'nope'])->assertSessionHasErrors('email');
 
-        foreach (['rfqs.decline', 'suppliers.search', 'close', 'buyer-email'] as $route) {
+        $panel->post('/panel/aviation-deals/10/failed-sends/14/retry')
+            ->assertRedirect('/panel/aviation-deals/10')->assertSessionHas('marketplace_saved');
+        $panel->post('/panel/aviation-deals/10/failed-sends/14/retry')->assertSessionHasErrors('retry', null, 'retry');
+
+        foreach (['rfqs.decline', 'suppliers.search', 'close', 'buyer-email', 'retry-send'] as $route) {
             $this->assertContains('permission:manage_aviation_deals,admin',
                 app('router')->getRoutes()->getByName('panel.aviation-deals.'.$route)->gatherMiddleware());
         }

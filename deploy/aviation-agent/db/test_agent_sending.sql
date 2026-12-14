@@ -4,6 +4,7 @@ SET LOCAL search_path = aviation, pg_catalog;
 DO $$
 DECLARE
     fixture_deal bigint;
+    failed bigint;
     fixture_rfq bigint;
     routine bigint;
     priced bigint;
@@ -59,6 +60,21 @@ BEGIN
     UPDATE approvals SET status = 'rejected', decided_at = now(), decided_by = 'admin:1' WHERE deal_id = fixture_deal AND status = 'pending';
     ASSERT (SELECT next_step FROM aviation.panel_agent_board() WHERE id = fixture_deal) = 'You: an email could not be sent; the timeline says why';
     ASSERT EXISTS (SELECT FROM aviation.panel_deal_timeline(fixture_deal, 'exceptions', 0) WHERE reference LIKE '% · recipient not allowlisted');
+    -- 056: the operator retries it; the sender claims it again.
+    failed := (SELECT id FROM approvals WHERE gmail_draft_id = 'send-rfq');
+    ASSERT (SELECT array_agg(id) FROM aviation.panel_failed_sends(fixture_deal)) = ARRAY[failed];
+    ASSERT aviation.retry_failed_send(failed, 'agent:x') IS NULL, 'admins only';
+    ASSERT aviation.retry_failed_send(routine, 'admin:1') IS NULL, 'only failed sends';
+    ASSERT aviation.retry_failed_send(failed, 'admin:1') = failed;
+    ASSERT aviation.retry_failed_send(failed, 'admin:1') IS NULL, 'retried once';
+    ASSERT NOT EXISTS (SELECT FROM aviation.panel_failed_sends(fixture_deal));
+    ASSERT (SELECT array_agg(id) FROM aviation.claim_approved_sends(10)) = ARRAY[failed], 'claimed again';
+    ASSERT aviation.record_approval_send(failed, NULL, 'recipient not allowlisted') = failed, 'can fail again';
+    ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'message_send_retried' AND input->>'approval_id' = failed::text);
+    -- 057: a newer RFQ to another supplier does not hide this failed one.
+    INSERT INTO approvals (deal_id, message_type, gmail_draft_id) VALUES (fixture_deal, 'supplier_rfq', 'other-supplier-rfq');
+    ASSERT (SELECT array_agg(id) FROM aviation.panel_failed_sends(fixture_deal)) = ARRAY[failed], 'each RFQ stands alone';
+    DELETE FROM approvals WHERE gmail_draft_id = 'other-supplier-rfq';
 
     -- A sent RFQ email marks the RFQ sent, so follow-ups and quote intake can use it.
     UPDATE rfqs SET gmail_draft_id = NULL, status = 'draft', sent_at = NULL WHERE id = fixture_rfq;

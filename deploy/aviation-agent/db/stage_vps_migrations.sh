@@ -180,6 +180,14 @@ case "$phase" in
         prerequisite=054_supplier_reply_marks_rfq_sent.sql
         migrations=(055_failed_send_needs_operator.sql)
         ;;
+    retry-failed-send)
+        prerequisite=055_failed_send_needs_operator.sql
+        migrations=(056_retry_failed_send.sql)
+        ;;
+    retry-each-failed-rfq)
+        prerequisite=056_retry_failed_send.sql
+        migrations=(057_retry_each_failed_rfq.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

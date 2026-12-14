@@ -169,9 +169,10 @@ final class AviationDealController extends Controller
         $timelinePage = max(1, min(10000, $request->integer('activity_page', 1)));
         $timeline = $db->select('SELECT * FROM aviation.panel_deal_timeline(?, ?, ?)',
             [$deal->id, $timelineKind, ($timelinePage - 1) * 50]);
+        $failedSends = $db->select('SELECT * FROM aviation.panel_failed_sends(?)', [$deal->id]);
 
         return view('panel.aviation-deals.show', compact('deal', 'terms', 'suppliers', 'supplierSearch', 'offers', 'quotes', 'negotiations', 'rates', 'order', 'fulfillment',
-            'shipping', 'documents', 'shippingIssues', 'timelineKinds', 'timelineKind', 'timelinePage', 'timeline'));
+            'shipping', 'documents', 'shippingIssues', 'timelineKinds', 'timelineKind', 'timelinePage', 'timeline', 'failedSends'));
     }
 
     public function storeSupplier(Request $request, int $deal, ?int $listing = null): RedirectResponse
@@ -471,6 +472,18 @@ final class AviationDealController extends Controller
         }
 
         return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved', 'Buyer email saved for deal #'.$deal.'.');
+    }
+
+    public function retryFailedSend(Request $request, int $deal, int $approval): RedirectResponse
+    {
+        $retried = DB::connection('aviation')->selectOne('SELECT aviation.retry_failed_send(?, ?) AS id',
+            [$approval, 'admin:'.$request->user('admin')->getAuthIdentifier()]);
+        if ($retried?->id === null) {
+            return back()->withErrors(['retry' => 'That email cannot be retried: it was already retried, sent, or replaced.'], 'retry');
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved',
+            'Retry queued. The agent sends it within a few minutes while agents are in send mode, if the recipient is allowed.');
     }
 
     public function findSuppliers(Request $request, int $deal): RedirectResponse

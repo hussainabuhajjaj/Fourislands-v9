@@ -47,6 +47,25 @@
                 @endif
             </form>
         @endif
+        @if ($failedSends)
+            <section class="mb-3" aria-labelledby="failed-sends-title">
+                <h3 class="h6" id="failed-sends-title">Emails that could not be sent</h3>
+                <ul class="list-unstyled mb-0">
+                    @foreach ($failedSends as $failed)
+                        <li class="mb-1">
+                            <form method="POST" action="{{ route('panel.aviation-deals.retry-send', [$deal->id, $failed->id]) }}" class="form-inline">
+                                @csrf
+                                <span class="mr-2">{{ $failed->label }} · <span class="text-warning">{{ $failed->error }}</span></span>
+                                <button type="submit" class="btn btn-outline-primary btn-sm">Retry send</button>
+                            </form>
+                        </li>
+                    @endforeach
+                </ul>
+                @if ($errors->retry->any())
+                    <span class="text-danger" role="alert">{{ $errors->retry->first() }}</span>
+                @endif
+            </section>
+        @endif
         @if (str_ends_with((string) $deal->buyer_email, '@email-needed.invalid'))
             {{-- StockMarket digests name the buyer but not its email (053); quoting waits for it. --}}
             <form method="POST" action="{{ route('panel.aviation-deals.buyer-email', $deal->id) }}" class="form-inline mb-3">

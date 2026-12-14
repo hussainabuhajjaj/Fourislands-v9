@@ -77,6 +77,7 @@ Route::group(['prefix' => 'panel', 'as' => 'panel.'], function () {
                 ->whereNumber(['deal', 'rfq'])->name('rfqs.decline');
             Route::post('/{deal}/close', [AviationDealController::class, 'closeLost'])->whereNumber('deal')->name('close');
             Route::post('/{deal}/buyer-email', [AviationDealController::class, 'setBuyerEmail'])->whereNumber('deal')->name('buyer-email');
+            Route::post('/{deal}/failed-sends/{approval}/retry', [AviationDealController::class, 'retryFailedSend'])->whereNumber(['deal', 'approval'])->name('retry-send');
             Route::post('/{deal}/supplier-search', [AviationDealController::class, 'findSuppliers'])
                 ->whereNumber('deal')->middleware('throttle:10,1')->name('suppliers.search');
             Route::post('/{deal}/offers/{offer}/price', [AviationDealController::class, 'priceOffer'])

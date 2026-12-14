@@ -13,6 +13,8 @@ BEGIN
     END LOOP;
     ASSERT NOT has_function_privilege('aviation_intake', 'aviation.set_agent_control(text,text,text)', 'execute'),
         'agents must not change their own mode';
+    ASSERT NOT has_function_privilege('aviation_intake', 'aviation.retry_failed_send(bigint,text)', 'execute'),
+        'only the operator retries a failed send';
 END
 $$;
 ROLLBACK;
