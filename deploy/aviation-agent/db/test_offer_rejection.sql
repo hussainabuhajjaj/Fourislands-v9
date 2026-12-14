@@ -39,8 +39,12 @@ BEGIN
     ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_offer_rejected' AND (input->>'quote_id')::bigint = offer
         AND output->>'reason' = 'over_buyer_target');
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_auto_buyer_quotes(10)), 'a rejected offer is never priced';
-    -- The finder may add suppliers to a deal that already has offers; the operator still approves them.
+    -- The finder may add suppliers to a deal that already has offers, and approves them itself (052).
     ASSERT aviation.record_supplier_suggestion(search, 'Found Supplier', 'found@example.test', 'https://example.test/p') IS NOT NULL;
+    ASSERT EXISTS (SELECT FROM rfqs r JOIN contacts c ON c.id = r.supplier_id
+                   WHERE r.deal_id = fixture.id AND c.email = 'found@example.test'), 'the agent approved it';
+    -- From here the listing stands for one still waiting on the operator, as on a deal not yet reviewed.
+    DELETE FROM rfqs r USING contacts c WHERE c.id = r.supplier_id AND r.deal_id = fixture.id AND c.email = 'found@example.test';
     ASSERT aviation.finish_supplier_search(search, NULL) = 'done';
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_searches(2, 3)), 'no new offer, no new search';
 

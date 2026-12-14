@@ -42,7 +42,7 @@ BEGIN
     ASSERT listing IS NOT NULL;
     ASSERT aviation.record_supplier_suggestion(found_search.search_id, 'Parts Co', 'sales@parts.test', 'https://parts.test/x') IS NULL, 'listed once';
     ASSERT (SELECT status FROM deals WHERE id = fixture.id) = 'rfq_sent', 'new suppliers keep the deal in rfq_sent (041)';
-    ASSERT (SELECT quantity IS NULL AND quantity_covers AND part_matches AND condition_matches AND rfq_id IS NULL
+    ASSERT (SELECT quantity IS NULL AND quantity_covers AND part_matches AND condition_matches AND rfq_id IS NOT NULL
                 AND found_by = 'agent:supplier_finder' AND source_url = 'https://parts.test/p/FIXTURE-001' AND email = 'sales@parts.test'
             FROM aviation.panel_supplier_listings(fixture.id) WHERE id = listing);
     ASSERT aviation.finish_supplier_search(found_search.search_id, NULL, 'web search returned 2; 1 sent to page check') = 'done';
@@ -52,8 +52,9 @@ BEGIN
     ASSERT aviation.record_supplier_suggestion(found_search.search_id, 'Late Co', 'late@late.test', 'https://late.test/p') IS NULL,
         'a finished search adds nothing';
 
-    -- The operator still approves the suggestion before an RFQ exists.
-    ASSERT NOT EXISTS (SELECT FROM rfqs r JOIN contacts c ON c.id = r.supplier_id WHERE c.email = 'sales@parts.test');
+    -- The page check passed and the deal was reviewed, so the agent approved it (052); approving again changes nothing.
+    ASSERT EXISTS (SELECT FROM audit_log WHERE deal_id = fixture.id AND action = 'supplier_listing_approved'
+                   AND actor = 'agent:supplier_finder' AND (input->>'listing_id')::bigint = listing);
     ASSERT aviation.approve_deal_supplier_listing(fixture.id, listing, 'admin:1') IS NOT NULL;
     ASSERT (SELECT status FROM deals WHERE id = fixture.id) = 'rfq_sent', 'approving keeps rfq_sent (041)';
     ASSERT (SELECT approved_supplier_ids FROM aviation.approved_rfqs_awaiting_draft(5) WHERE deal_id = fixture.id)
