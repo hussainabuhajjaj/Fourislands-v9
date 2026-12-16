@@ -43,6 +43,37 @@ BEGIN
     PERFORM aviation.decide_panel_approval((SELECT id FROM approvals WHERE gmail_draft_id = 'chase-2'), 'rejected', 'admin:1');
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_chases(10)), 'two chases at most';
 
+    -- 063. That run also recorded the silence, once, and the board asks for another supplier.
+    ASSERT (SELECT count(*) FROM audit_log WHERE deal_id = fixture.id AND action = 'supplier_no_answer'
+            AND output->>'note' LIKE '%no answer from supplier@example.test after 2 reminder(s)') = 1, 'no answer is recorded';
+    ASSERT aviation.record_unanswered_rfqs() = 0, 'recorded once';
+    ASSERT (SELECT b.next_step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id) LIKE 'You: no supplier answered%';
+    DELETE FROM audit_log WHERE deal_id = fixture.id AND action = 'supplier_no_answer';
+    -- An RFQ sent by hand: its Gmail message is only in the audit log (059), and it is chased all the same.
+    UPDATE approvals SET gmail_message_id = NULL WHERE gmail_draft_id = 'rfq-draft-1';
+    UPDATE rfqs SET follow_up_count = 0, last_follow_up_at = NULL, chase_claimed_at = NULL WHERE id = fixture_rfq.id;
+    ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_chases(10)), 'no known email: nothing to reply to';
+    ASSERT (SELECT count(*) FROM audit_log WHERE deal_id = fixture.id AND action = 'supplier_no_answer') = 1, 'so the silence is recorded';
+    INSERT INTO audit_log (deal_id, actor, action, input) VALUES (fixture.id, 'agent:mailbox', 'supplier_rfq_sent',
+        jsonb_build_object('rfq_id', fixture_rfq.id, 'gmail_id', 'hand-message-1'));
+    ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_chases(10)), 'no chase once the silence is recorded';
+    DELETE FROM audit_log WHERE deal_id = fixture.id AND action = 'supplier_no_answer';
+    ASSERT (SELECT c.gmail_message_id FROM aviation.claim_supplier_chases(10) c) = 'hand-message-1', 'hand-sent RFQ is chased';
+    DELETE FROM audit_log WHERE deal_id = fixture.id AND action IN ('supplier_no_answer', 'supplier_rfq_sent');
+    -- A reply without a price, then 3 quiet days, is recorded too.
+    UPDATE approvals SET gmail_message_id = 'rfq-message-1' WHERE gmail_draft_id = 'rfq-draft-1';
+    INSERT INTO email_messages (gmail_id, thread_id, category, deal_id) VALUES ('reply-no-price', 'reply-no-price', 'supplier_mail', fixture.id);
+    INSERT INTO supplier_reply_reviews (gmail_id, deal_id, rfq_id, outcome, reviewed_at)
+    VALUES ('reply-no-price', fixture.id, fixture_rfq.id, 'needs_review', now() - interval '2 days');
+    ASSERT aviation.record_unanswered_rfqs() = 0, 'still waiting after the reply';
+    UPDATE supplier_reply_reviews SET reviewed_at = now() - interval '4 days' WHERE gmail_id = 'reply-no-price';
+    ASSERT aviation.record_unanswered_rfqs() = 1, 'silent after a reply without a price';
+    ASSERT (SELECT output->>'note' FROM audit_log WHERE deal_id = fixture.id AND action = 'supplier_no_answer') LIKE '%no price from%';
+    DELETE FROM audit_log WHERE deal_id = fixture.id AND action = 'supplier_no_answer';
+    DELETE FROM supplier_reply_reviews WHERE gmail_id = 'reply-no-price';
+    DELETE FROM email_messages WHERE gmail_id = 'reply-no-price';
+    UPDATE rfqs SET follow_up_count = 2, last_follow_up_at = now(), chase_claimed_at = NULL WHERE id = fixture_rfq.id;
+
     -- 3. Rejected drafts are deleted in Gmail once; 404 means already gone; anything else is recorded as failed.
     ASSERT (SELECT array_agg(gmail_draft_id ORDER BY id) FROM aviation.claim_rejected_drafts(10)) = '{chase-1,chase-2}';
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_rejected_drafts(10)), 'claimed once';

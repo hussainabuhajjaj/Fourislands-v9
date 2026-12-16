@@ -208,6 +208,10 @@ case "$phase" in
         prerequisite=061_send_approved_buyer_quotes.sql
         migrations=(062_deal_markup.sql)
         ;;
+    record-no-answer)
+        prerequisite=062_deal_markup.sql
+        migrations=(063_record_no_answer.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2
