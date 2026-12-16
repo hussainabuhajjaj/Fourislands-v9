@@ -69,6 +69,11 @@ BEGIN
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_chases(10)), 'a quoted RFQ is not chased';
 
     -- 7. A clean offer is priced into a buyer quote draft only within the buyer's target; no stated MOQ is no minimum.
+    UPDATE margin_rules SET approved = false;
+    ASSERT NOT EXISTS (SELECT FROM aviation.claim_auto_buyer_quotes(10)), '061: no margin rule, the offer waits';
+    ASSERT (SELECT next_step FROM aviation.panel_agent_board() WHERE id = fixture.id)
+        = 'You: the agent could not price the offer (no margin rule for this buyer in USD)',
+        (SELECT next_step FROM aviation.panel_agent_board() WHERE id = fixture.id);
     INSERT INTO margin_rules (currency, margin_rate, approved) VALUES ('USD', 0.15, true);
     ASSERT aviation.quote_margin_input(fixture.id, offer, 'USD', 2) IS NOT NULL, 'missing MOQ does not block pricing';
     UPDATE deals SET buyer_target_unit_price = 1100, buyer_target_currency = 'USD' WHERE id = fixture.id;
@@ -88,6 +93,45 @@ BEGIN
     ASSERT (SELECT supplier_quote_id FROM aviation.claim_auto_buyer_quotes(10)) = cheaper;
     ASSERT aviation.record_auto_buyer_quote(cheaper, 5, NULL) = 'drafted';
     ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'buyer_quote_drafted' AND (input->>'supplier_quote_id')::bigint = cheaper);
+
+    -- 061. One approval: the agent issues the quote, the email needs no second approval, sending marks it and the deal.
+    DECLARE
+        buyer_quote bigint;
+        step record;
+        board text;
+    BEGIN
+        UPDATE supplier_quotes SET supplier_note = 'ships from Dubai' WHERE id = cheaper;
+        INSERT INTO customer_quotes (deal_id, version, request_key, supplier_quote_id, cost, margin, price, currency, margin_rule_id)
+        SELECT fixture.id, 901, 'auto-offer-x', cheaper, 1800.00, 270.00, 2070.00, 'USD', max(id) FROM margin_rules RETURNING id INTO buyer_quote;
+        ASSERT NOT EXISTS (SELECT FROM aviation.claim_customer_quote_steps(10)), 'nothing before the operator approves';
+        SELECT next_step INTO board FROM aviation.panel_agent_board() WHERE id = fixture.id;
+        ASSERT board = 'You: approve buyer quote V901 (USD 2070.00; supplier says: ships from Dubai)', board;
+        ASSERT NOT EXISTS (SELECT FROM aviation.approved_quote_target(buyer_quote)), 'not approved yet';
+        ASSERT aviation.approve_panel_buyer_quote(fixture.id, buyer_quote, 'agent:x') IS NULL, 'only an operator approves';
+        ASSERT aviation.approve_panel_buyer_quote(fixture.id, buyer_quote, 'admin:1') = buyer_quote;
+        SELECT * INTO STRICT step FROM aviation.claim_customer_quote_steps(10);
+        ASSERT step.quote_id = buyer_quote AND step.step = 'export', step::text;
+        ASSERT NOT EXISTS (SELECT FROM aviation.claim_customer_quote_steps(10)), 'claimed once';
+        ASSERT aviation.record_customer_quote_gmail(buyer_quote, 'quote-draft-1') IS NULL, 'no draft before Laravel claimed it';
+        UPDATE customer_quotes SET invoice_ninja_claimed_at = now(), invoice_ninja_quote_id = 'ninjaQ', gmail_claimed_at = now() WHERE id = buyer_quote;
+        ASSERT aviation.record_customer_quote_gmail(buyer_quote, 'quote-draft-1') = buyer_quote;
+        ASSERT (SELECT (status, decided_by) FROM approvals WHERE gmail_draft_id = 'quote-draft-1') = ('approved'::text, 'admin:1'::text);
+        UPDATE approvals SET send_claimed_at = now() WHERE gmail_draft_id = 'quote-draft-1';
+        ASSERT aviation.record_approval_send((SELECT id FROM approvals WHERE gmail_draft_id = 'quote-draft-1'), 'quote-message-1', NULL) IS NOT NULL;
+        ASSERT (SELECT status FROM customer_quotes WHERE id = buyer_quote) = 'sent';
+        ASSERT (SELECT status FROM deals WHERE id = fixture.id) = 'quoted';
+        ASSERT EXISTS (SELECT FROM audit_log WHERE deal_id = fixture.id AND action = 'buyer_quote_sent');
+        INSERT INTO invoice_ninja_clients (buyer_id, currency, client_id, currency_id, approved_at) VALUES (fixture.buyer_id, 'USD', 'clientX', '1', now())
+            ON CONFLICT (buyer_id, currency) DO UPDATE SET client_id = 'clientX';
+        SELECT * INTO STRICT step FROM aviation.claim_customer_quote_steps(10);
+        ASSERT step.quote_id = buyer_quote AND step.step = 'mark-sent', step::text;
+        ASSERT (SELECT quote_number FROM aviation.customer_quote_to_mark_sent(buyer_quote)) = 'FI-' || fixture.id || '-V901';
+        ASSERT aviation.record_customer_quote_marked_sent(buyer_quote) = buyer_quote;
+        UPDATE customer_quotes SET agent_claimed_at = NULL WHERE id = buyer_quote;
+        ASSERT NOT EXISTS (SELECT FROM aviation.claim_customer_quote_steps(10)), 'done';
+        RAISE EXCEPTION USING errcode = 'FI061';  -- undo this block; the checks below need the deal as it was
+    EXCEPTION WHEN SQLSTATE 'FI061' THEN NULL;
+    END;
     ASSERT aviation.set_agent_control('shadow', NULL, 'admin:1') = 'shadow';
     UPDATE supplier_quotes SET auto_quote_result = NULL, auto_quote_claimed_at = NULL WHERE id = cheaper;
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_auto_buyer_quotes(10)), 'nothing in shadow mode';

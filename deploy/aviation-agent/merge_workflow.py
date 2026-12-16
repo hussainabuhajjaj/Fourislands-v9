@@ -14,7 +14,9 @@ for n in existing["nodes"]:
         by_type.setdefault(n["type"], n["credentials"])
 
 # Nodes the n8n editor renamed on staging: repo name -> live name.
-ALIASES = {"Notify Draft Reviewer": "Send a message", "Respond to Website": "Respond to Webhook"}
+ALIASES = {"Notify Draft Reviewer": "Send a message", "Respond to Website": "Respond to Webhook",
+           # New nodes that call Laravel with the credential "Price Buyer Quote" already uses.
+           "Issue Buyer Quote": "Price Buyer Quote", "Record Quote Draft": "Price Buyer Quote"}
 missing, uncredentialed = [], []
 for node in new["nodes"]:
     old = by_name.get(node["name"]) or by_name.get(ALIASES.get(node["name"], ""))

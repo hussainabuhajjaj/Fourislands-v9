@@ -35,6 +35,9 @@ FIELDS = {
     "condition": nullable("string", ["NE", "NS", "OH", "SV", "AR"]),
     "certificates": {"type": "array", "items": {"type": "string"}},
     "lead_time": nullable("string"), "validity": nullable("string"), "quantity_available": nullable("integer"), "moq": nullable("integer"),
+    "questions": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["topic", "quote"], "properties": {
+        "topic": {"type": "string", "enum": ["condition", "quantity", "certificates", "aircraft", "part_number", "other"]},
+        "quote": {"type": "string"}}}},
     "note": nullable("string"),
 }
 SCHEMA = {"type": "object", "additionalProperties": False, "required": list(FIELDS), "properties": FIELDS}
@@ -47,7 +50,8 @@ PROMPT = ("A supplier replied to our request for quotation for an aircraft part.
           "NS, overhauled OH, serviceable SV, as removed AR); certificates as written; lead_time as the exact words "
           "(for example 60-90 days); validity as the exact words for how long the quote is valid (for example 30 days). "
           "A reply may only answer questions about an earlier quote without repeating the price; still fill what it states. note: one short sentence on anything the supplier asks for or makes the offer "
-          "depend on, else null. Use null for anything not written. Never calculate, convert or guess.")
+          "depend on, else null. questions: one entry for each question the supplier actually asks us, whatever the outcome, with quote being their exact words; most messages have none or one. Topics: condition (for example whether new or surplus is acceptable), quantity, certificates, aircraft (type, tail or serial number), part_number, other for "
+          "any other question about this request; empty when it asks nothing, and for advertising. Use null for anything not written. Never calculate, convert or guess.")
 
 node("Every 5 Minutes", "scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}})
 node("Claim Supplier Replies", "postgres", 2.6, {"operation": "executeQuery",
@@ -79,7 +83,7 @@ chain = ["Every 5 Minutes", "Claim Supplier Replies", "Get Message", "Prepare Te
 for start, end in zip(chain, chain[1:]):
     connect(start, end)
 
-# Follow-ups: each recorded offer gets one reply draft (questions and price from SQL), queued for approval.
+# Follow-ups: each recorded offer or supplier question gets one reply draft (text from SQL), queued for approval or auto-sent.
 node("Every 5 Minutes (Follow-ups)", "scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}})
 node("Claim Follow-ups", "postgres", 2.6, {"operation": "executeQuery",
      "query": "SELECT * FROM aviation.claim_supplier_follow_ups(5)"})
@@ -137,6 +141,28 @@ quotes = ["Every 15 Minutes (Buyer Quotes)", "Claim Buyer Quotes", "Price Buyer 
 for start, end in zip(quotes, quotes[1:]):
     connect(start, end)
 
+# Approved buyer quotes: Laravel issues the Invoice Ninja quote and returns the email with its PDF; the sender agent
+# sends that draft (the quote's approval covers it), then the same loop marks the quote sent in Invoice Ninja.
+LARAVEL = {"authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth",
+           "options": {"redirect": {"redirect": {"followRedirects": False}}}}
+node("Every 5 Minutes (Approved Quotes)", "scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}})
+node("Claim Approved Quotes", "postgres", 2.6, {"operation": "executeQuery", "query": "SELECT * FROM aviation.claim_customer_quote_steps(5)"})
+node("Issue Buyer Quote", "httpRequest", 4.2, {
+    "method": "POST", "url": "={{ 'https://fourislands.net/api/aviation/quotes/' + Number($json.quote_id) + '/' + $json.step }}",
+    **LARAVEL}, onError="continueRegularOutput")
+node("Require New Quote Email", "code", 2, {"jsCode": "return $input.all().filter(item => item.json.gmail?.message?.raw);"})
+node("Create Quote Draft", "httpRequest", 4.2, {
+    "method": "POST", "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+    "authentication": "predefinedCredentialType", "nodeCredentialType": "gmailOAuth2",
+    "sendBody": True, "specifyBody": "json", "jsonBody": "={{ JSON.stringify($json.gmail) }}"})
+node("Record Quote Draft", "httpRequest", 4.2, {
+    "method": "POST", "url": "={{ 'https://fourislands.net/api/aviation/quotes/' + Number($('Require New Quote Email').item.json.quote_id) + '/gmail-draft' }}",
+    "sendBody": True, "specifyBody": "json", "jsonBody": "={{ JSON.stringify({ gmail_draft_id: $json.id }) }}", **LARAVEL})
+issue = ["Every 5 Minutes (Approved Quotes)", "Claim Approved Quotes", "Issue Buyer Quote", "Require New Quote Email",
+         "Create Quote Draft", "Record Quote Draft"]
+for start, end in zip(issue, issue[1:]):
+    connect(start, end)
+
 workflow = {"name": "Aviation Supplier Reply Reader", "active": False, "nodes": nodes, "connections": connections,
             "settings": {"executionOrder": "v1", "saveDataErrorExecution": "all",
                          "saveDataSuccessExecution": "none", "saveManualExecutions": False}}
@@ -144,4 +170,5 @@ add_gate(workflow, "Every 5 Minutes", ["draft", "send"])
 add_gate(workflow, "Every 5 Minutes (Follow-ups)", ["draft", "send"], prefix="Follow-ups ")
 add_gate(workflow, "Every Hour (Chases)", ["draft", "send"], prefix="Chases ")
 add_gate(workflow, "Every 15 Minutes (Buyer Quotes)", ["draft", "send"], prefix="Buyer Quotes ")
+add_gate(workflow, "Every 5 Minutes (Approved Quotes)", ["draft", "send"], prefix="Approved Quotes ")
 print(json.dumps(workflow, indent=2))

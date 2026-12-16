@@ -36,7 +36,7 @@ BEGIN
     ASSERT aviation.record_supplier_reply_reading('sr-flagged', 't-sr-flagged', ' Supplier@Example.test ', quote, NULL) = 'quote_needs_review';
     SELECT q.* INTO STRICT offer FROM supplier_quotes q JOIN supplier_reply_reviews v ON v.quote_id = q.id WHERE v.gmail_id = 'sr-flagged';
     ASSERT offer.price = 8695.00 AND offer.currency = 'USD' AND offer.lead_time_days = 90 AND offer.confidence = 0, offer::text;
-    ASSERT offer.review_reasons = '{price_basis,condition,certificates,supplier_note}', offer.review_reasons::text;
+    ASSERT offer.review_reasons = '{price_basis,condition,certificates}', offer.review_reasons::text;
     ASSERT (SELECT review_reasons LIKE '%Supplier: asks for aircraft details%' FROM aviation.panel_supplier_offers(fixture.id) WHERE id = offer.id);
     ASSERT (SELECT category FROM email_messages WHERE gmail_id = 'sr-flagged') = 'supplier_quote';
     ASSERT (SELECT status FROM deals WHERE id = fixture.id) = 'rfq_sent', 'a flagged offer does not advance the deal';
@@ -78,7 +78,7 @@ BEGIN
     INSERT INTO email_messages VALUES ('sr-colleague2', 't-sr-colleague2', 'supplier_mail', fixture.id, true);
     PERFORM aviation.claim_supplier_replies(10);
     ASSERT aviation.record_supplier_reply_reading('sr-colleague2', 't-sr-colleague2', 'stores@example.test', quote, NULL) = 'quote_needs_review';
-    ASSERT (SELECT 'colleague_address' = ANY (q.review_reasons) FROM supplier_quotes q JOIN supplier_reply_reviews v
+    ASSERT (SELECT NOT 'colleague_address' = ANY (q.review_reasons) FROM supplier_quotes q JOIN supplier_reply_reviews v
             ON v.quote_id = q.id WHERE v.gmail_id = 'sr-colleague2');
 
     -- Each recorded offer gets one follow-up draft: missing terms asked from the deal's own terms, then the price negotiated.
@@ -176,6 +176,41 @@ BEGIN
     SELECT q.* INTO STRICT offer FROM supplier_quotes q JOIN supplier_reply_reviews v ON v.quote_id = q.id WHERE v.gmail_id = 'sr-total';
     ASSERT offer.price = round(9000::numeric / fixture.qty, 4), offer::text;
     ASSERT offer.review_reasons = '{certificates,condition_not_accepted}', offer.review_reasons::text;
+
+    -- 060: a question the deal answers gets a reply; an advert or an unknown question does not.
+    DECLARE
+        body text;
+        asked constant jsonb := '{"outcome":"question","note":"asks if OH is acceptable","questions":["condition"]}';
+    BEGIN
+        UPDATE rfqs SET status = 'sent' WHERE id = fixture_rfq.id;
+        UPDATE deals SET alternate_conditions = '{}', aircraft = NULL WHERE id = fixture.id;
+        INSERT INTO email_messages SELECT 'q-' || k, 't-q-' || k, 'supplier_mail', fixture.id, true
+        FROM unnest(ARRAY['ask', 'advert', 'unknown', 'plane', 'mixed', 'third', 'fourth']) k;
+        PERFORM aviation.claim_supplier_replies(10);
+        ASSERT aviation.record_supplier_reply_reading('q-ask', 't', 'supplier@example.test', asked, NULL) = 'needs_review';
+        ASSERT aviation.record_supplier_reply_reading('q-advert', 't', 'supplier@example.test', '{"outcome":"other","questions":[]}', NULL) = 'needs_review';
+        ASSERT aviation.record_supplier_reply_reading('q-unknown', 't', 'supplier@example.test', asked || '{"questions":["other","bank"]}', NULL) = 'needs_review';
+        ASSERT aviation.record_supplier_reply_reading('q-plane', 't', 'supplier@example.test', asked || '{"questions":["aircraft"]}', NULL) = 'needs_review';
+        ASSERT aviation.record_supplier_reply_reading('q-mixed', 't', 'supplier@example.test', asked || '{"questions":["quantity","other"]}', NULL) = 'needs_review';
+        ASSERT (SELECT array_agg(f.gmail_id ORDER BY f.gmail_id) FROM aviation.claim_supplier_follow_ups(10) f WHERE f.gmail_id LIKE 'q-%')
+            = '{q-ask,q-mixed}', 'an advert, an unknown question and an unknown aircraft go to the operator';
+        body := aviation.supplier_question_body('q-ask');
+        ASSERT body LIKE '%(RFQ ' || fixture_rfq.id || E').\n\nWe need condition NE. If you can also offer another condition, please quote it separately%', body;
+        ASSERT body NOT LIKE '%other question%' AND body LIKE '%Please send us your price per unit%', body;
+        ASSERT aviation.supplier_question_body('q-mixed') LIKE '%quantity of ' || fixture.qty || '.%separately on your other question.%';
+        ASSERT aviation.record_supplier_follow_up_draft('q-ask', 'draft-q-1') IS NOT NULL;
+        ASSERT (SELECT status FROM approvals WHERE gmail_draft_id = 'draft-q-1') = 'pending', 'waits while auto-send is off';
+        ASSERT (SELECT action FROM audit_log WHERE deal_id = fixture.id ORDER BY id DESC LIMIT 1) = 'supplier_follow_up_drafted', 'answered in full';
+        PERFORM aviation.set_agent_send_policy('{supplier_follow_up}', '{}', 'admin:1');
+        ASSERT aviation.record_supplier_follow_up_draft('q-mixed', 'draft-q-2') IS NOT NULL;
+        ASSERT (SELECT status FROM approvals WHERE gmail_draft_id = 'draft-q-2') = 'approved', 'sent without approval once switched on';
+        ASSERT (SELECT action FROM audit_log WHERE deal_id = fixture.id ORDER BY id DESC LIMIT 1) = 'supplier_reply_needs_review', 'the rest stays with the operator';
+        ASSERT aviation.record_supplier_reply_reading('q-third', 't', 'supplier@example.test', asked, NULL) = 'needs_review';
+        ASSERT EXISTS (SELECT FROM aviation.claim_supplier_follow_ups(10) f WHERE f.gmail_id = 'q-third');
+        ASSERT aviation.record_supplier_follow_up_draft('q-third', 'draft-q-3') IS NOT NULL;
+        ASSERT aviation.record_supplier_reply_reading('q-fourth', 't', 'supplier@example.test', asked, NULL) = 'needs_review';
+        ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_follow_ups(10) f WHERE f.gmail_id = 'q-fourth'), 'three answers per RFQ';
+    END;
 
     -- A decline closes the RFQ the same way the panel's "Seller declined" does; bad numbers are never cast.
     UPDATE rfqs SET status = 'sent' WHERE id = fixture_rfq.id;

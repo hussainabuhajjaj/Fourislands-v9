@@ -23,12 +23,87 @@
       }
     },
     {
+      "name": "Search Sent RFQs",
+      "id": "search-sent-rfqs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        -300
+      ],
+      "parameters": {
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=50&q=in%3Asent%20subject%3ARFQ%20newer_than%3A14d",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2"
+      }
+    },
+    {
+      "name": "Split Sent",
+      "id": "split-sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        -300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return ($json.messages ?? []).reverse().map(message => ({json: {id: message.id}}));"
+      }
+    },
+    {
+      "name": "Get Sent Message",
+      "id": "get-sent-message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        -300
+      ],
+      "parameters": {
+        "url": "={{ 'https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent($json.id) + '?format=metadata&metadataHeaders=To&metadataHeaders=Subject' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2"
+      }
+    },
+    {
+      "name": "Read Sent",
+      "id": "read-sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Gmail metadata of a sent message -> what record_sent_rfq needs.\nconst header = name => ($json.payload?.headers ?? []).find(h => h.name.toLowerCase() === name)?.value ?? '';\nreturn {json: {\n  id: $json.id, subject: header('subject').slice(0, 500),\n  recipients: [...new Set(header('to').toLowerCase().match(/[^\\s<>\",;]+@[^\\s<>\",;]+/g) ?? [])].join(','),\n  sent: /^\\d{10,14}$/.test($json.internalDate ?? '') ? new Date(Number($json.internalDate)).toISOString() : '',\n}};\n"
+      }
+    },
+    {
+      "name": "Record Sent RFQ",
+      "id": "record-sent-rfq",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1100,
+        -300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.record_sent_rfq($1, string_to_array($2, ','), $3, nullif($4, '')::timestamptz) AS rfq_id",
+        "options": {
+          "queryReplacement": "={{ [$json.id, $json.recipients, $json.subject, $json.sent] }}"
+        }
+      }
+    },
+    {
       "name": "Search Inbox",
       "id": "search-inbox",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        220,
+        1320,
         0
       ],
       "parameters": {
@@ -43,7 +118,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        440,
+        1540,
         0
       ],
       "parameters": {
@@ -57,7 +132,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        660,
+        1760,
         0
       ],
       "parameters": {
@@ -72,7 +147,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        880,
+        1980,
         0
       ],
       "parameters": {
@@ -86,7 +161,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        1100,
+        2200,
         0
       ],
       "parameters": {
@@ -103,7 +178,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1320,
+        2420,
         0
       ],
       "parameters": {
@@ -117,7 +192,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1540,
+        2640,
         0
       ],
       "parameters": {
@@ -133,7 +208,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1760,
+        2860,
         0
       ],
       "parameters": {
@@ -147,7 +222,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1980,
+        3080,
         0
       ],
       "parameters": {
@@ -167,7 +242,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2200,
+        3300,
         0
       ],
       "parameters": {
@@ -183,7 +258,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2420,
+        3520,
         0
       ],
       "parameters": {
@@ -197,7 +272,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2640,
+        3740,
         0
       ],
       "parameters": {
@@ -275,6 +350,50 @@
         [
           {
             "node": "Read Agent Control",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Sent RFQs": {
+      "main": [
+        [
+          {
+            "node": "Split Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Sent": {
+      "main": [
+        [
+          {
+            "node": "Get Sent Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Sent Message": {
+      "main": [
+        [
+          {
+            "node": "Read Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Sent": {
+      "main": [
+        [
+          {
+            "node": "Record Sent RFQ",
             "type": "main",
             "index": 0
           }
@@ -427,6 +546,11 @@
     "Restore Trigger Input": {
       "main": [
         [
+          {
+            "node": "Search Sent RFQs",
+            "type": "main",
+            "index": 0
+          },
           {
             "node": "Search Inbox",
             "type": "main",

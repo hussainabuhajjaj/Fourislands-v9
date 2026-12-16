@@ -449,7 +449,7 @@
                                 @elseif ($canPrice && $quote->status === 'draft')
                                     <form method="POST" action="{{ route('panel.aviation-deals.quotes.approve', [$deal->id, $quote->id]) }}">
                                         @csrf
-                                        <button type="submit" class="btn btn-outline-primary btn-sm">Approve version {{ $quote->version }}</button>
+                                        <button type="submit" class="btn btn-outline-primary btn-sm">Approve V{{ $quote->version }} and send to buyer</button>
                                     </form>
                                 @endif
                                 @if ($quote->status === 'sent' && $deal->status === 'quoted' && ! $order)

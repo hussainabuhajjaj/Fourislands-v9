@@ -77,6 +77,7 @@ BEGIN
     PERFORM aviation.claim_supplier_searches(2, 3);
     ASSERT NOT EXISTS (SELECT FROM supplier_quotes q WHERE q.rfq_id = fixture_rfq.id AND q.review_reasons <> '{}'),
         'not rejected again once waived';
+    INSERT INTO margin_rules (currency, margin_rate, approved) VALUES ('USD', 0.15, true);
     ASSERT (SELECT price FROM supplier_quotes WHERE id = (SELECT supplier_quote_id FROM aviation.claim_auto_buyer_quotes(10)
         WHERE deal_id = fixture.id)) = 980, 'the cheapest offer is priced, above the target';
     ASSERT (SELECT next_step FROM aviation.panel_agent_board() WHERE id = fixture.id) LIKE 'Agent: no offer meets%';

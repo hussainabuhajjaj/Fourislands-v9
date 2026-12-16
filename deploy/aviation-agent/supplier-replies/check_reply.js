@@ -37,11 +37,24 @@ const days = phrase => {
 };
 const leadDays = days(found.lead_time);
 const outcome = ['quote', 'final_offer', 'declined', 'question', 'other'].includes(found.outcome) ? found.outcome : 'other';
+// A question counts only with the supplier's own words, and those words must be about its topic.
+const topicWords = {condition: /\b(NE|NS|OH|SV|AR|new|surplus|used|overhauled?|serviceable|condition)\b/i,
+  quantity: /\b(qty|quantity|quantities|how many|pcs|pieces|units|moq)\b/i,
+  certificates: /\b(certs?|certificates?|certification|8130|easa|form 1|trace|traceability|coc|c of c|documents?|documentation)\b/i,
+  aircraft: /\b(aircraft|airframe|a\/c|tail|registration|msn|serial|engine|application|fitted|installed)\b/i,
+  part_number: /\b(part number|part no|p\/n|pn|which part)\b/i, other: /\S/};
+const flat = value => String(value ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+const asked = (Array.isArray(found.questions) ? found.questions : [])
+  .filter(q => topicWords[q?.topic]?.test(q.quote ?? '') && flat(text).includes(flat(q.quote)));
+// "other" beside a known topic for the same words is the same question.
+const questions = [...new Set(asked.filter(q => q.topic !== 'other'
+  || !asked.some(k => k.topic !== 'other' && flat(k.quote) === flat(q.quote))).map(q => q.topic))];
 const reply = {
   outcome, decline: outcome === 'declined' && ['no_stock', 'will_not_quote'].includes(found.decline) ? found.decline : null,
   price, currency, price_basis: basis, condition, certificates, lead_time_days: leadDays,
   valid_days: days(found.validity),
   quantity_available: count(found.quantity_available), moq: count(found.moq),
+  questions,
   note: typeof found.note === 'string' && found.note.trim() ? found.note.trim().slice(0, 300) : null,
 };
 return {json: {...base, reply, failure: null}};

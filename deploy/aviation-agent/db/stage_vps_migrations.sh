@@ -188,6 +188,22 @@ case "$phase" in
         prerequisite=056_retry_failed_send.sql
         migrations=(057_retry_each_failed_rfq.sql)
         ;;
+    rfq-subject-links-reply)
+        prerequisite=057_retry_each_failed_rfq.sql
+        migrations=(058_rfq_subject_links_reply.sql)
+        ;;
+    hand-sent-rfqs)
+        prerequisite=058_rfq_subject_links_reply.sql
+        migrations=(059_hand_sent_rfqs.sql)
+        ;;
+    answer-supplier-questions)
+        prerequisite=059_hand_sent_rfqs.sql
+        migrations=(060_answer_supplier_questions.sql)
+        ;;
+    send-approved-buyer-quotes)
+        prerequisite=060_answer_supplier_questions.sql
+        migrations=(061_send_approved_buyer_quotes.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

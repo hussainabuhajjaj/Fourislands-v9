@@ -413,7 +413,7 @@ final class AviationDealController extends Controller
         }
 
         return redirect()->route('panel.aviation-deals.show', $deal)
-            ->with('marketplace_saved', 'Buyer quote version approved for export.');
+            ->with('marketplace_saved', 'Approved. The agent issues the Invoice Ninja quote and emails it to the buyer within a few minutes.');
     }
 
     public function negotiate(Request $request, int $deal, int $quote): RedirectResponse

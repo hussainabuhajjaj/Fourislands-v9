@@ -12,7 +12,9 @@ assert.deepEqual(['paused', 'shadow', 'draft', 'send'].map(mode => allowed({mode
 assert.deepEqual(next('Restore Trigger Input'), ['Claim Supplier Replies']);
 assert.deepEqual(next('Check Reply'), ['Record Reply']);
 assert.deepEqual(workflow.nodes.filter(n => /drafts|\/send|modify/.test(n.parameters.url ?? '')).map(n => n.name),
-  ['Create Follow-up Draft', 'Create Chase Draft'], 'only drafts, never sends');
+  ['Create Follow-up Draft', 'Create Chase Draft', 'Create Quote Draft'], 'only drafts, never sends');
+assert.deepEqual(next('Approved Quotes Restore Trigger Input'), ['Claim Approved Quotes']);
+assert.deepEqual(next('Issue Buyer Quote'), ['Require New Quote Email']);
 assert.deepEqual(next('Chases Restore Trigger Input'), ['Claim Chases']);
 assert.deepEqual(next('Buyer Quotes Restore Trigger Input'), ['Claim Buyer Quotes']);
 assert.deepEqual(next('Follow-ups Restore Trigger Input'), ['Claim Follow-ups']);
@@ -61,7 +63,7 @@ const multiflight = {outcome: 'quote', decline: null, unit_price: '8695.00', cur
 const read1 = check(multiflight);
 assert.deepEqual(read1.reply, {outcome: 'quote', decline: null, price: '8695.00', currency: 'USD', price_basis: null,
   condition: null, certificates: [], lead_time_days: 90, valid_days: null, quantity_available: null, moq: null,
-  note: 'Asks for aircraft details to confirm, or if needed sooner.'});
+  questions: [], note: 'Asks for aircraft details to confirm, or if needed sooner.'});
 assert.equal(read1.sender, 'dept.stores@multiflight.example');
 
 // Anything the supplier did not write is dropped: invented price, condition, certificate, basis, quantity, currency.
@@ -84,6 +86,15 @@ const clarified = check({...multiflight, outcome: 'other', unit_price: null, cur
   'Hello,\nThis is price each, New condition, with 8130-3 quote valid for 30 days.\nRegards,').reply;
 assert.deepEqual([clarified.price, clarified.price_basis, clarified.condition, clarified.certificates, clarified.valid_days],
   [null, 'each', 'NE', ['8130-3'], 30]);
+// Andrew's one question, with every topic claimed for it as the model first did on staging.
+const ne = 'Are you also considering NE or are you looking specifically for NS parts?';
+const topics = (text, ...questions) => check({...multiflight, outcome: 'question', unit_price: null, questions}, text).reply.questions;
+const all = ['part_number', 'condition', 'quantity', 'certificates', 'aircraft', 'other', 'bank_details'];
+assert.deepEqual(topics('We have partial QTY in-stock. Will quote you soon.\n' + ne.replace('or are', 'or\nare'),
+  ...all.map(topic => ({topic, quote: ne}))), ['condition'], 'one question, one topic');
+assert.deepEqual(topics('We have stock.', {topic: 'condition', quote: ne}), [], 'words the supplier did not write');
+assert.deepEqual(topics('Is NE ok? Who is the end user?', {topic: 'condition', quote: 'Is NE ok?'}, {topic: 'other', quote: 'Who is the end user?'}),
+  ['condition', 'other']);
 assert.equal(check({...multiflight, validity: '30 days'}).reply.valid_days, null, 'validity not written is dropped');
 
 const failed = new Function('$json', '$', read('check_reply.js'))({error: {message: 'rate limit'}},

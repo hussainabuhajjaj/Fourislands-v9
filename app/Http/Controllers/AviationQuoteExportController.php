@@ -29,6 +29,9 @@ final class AviationQuoteExportController
     {
         $db = DB::connection('aviation');
         $row = $db->selectOne('SELECT * FROM aviation.customer_quote_export_input(?)', [$quote]);
+        if ($row === null && $forGmail && $this->mapClient($db, $ninja, $quote)) {
+            $row = $db->selectOne('SELECT * FROM aviation.customer_quote_export_input(?)', [$quote]);
+        }
         if ($row === null) {
             throw ValidationException::withMessages(['quote' => 'Quote or approved Invoice Ninja client mapping requires review.']);
         }
@@ -63,7 +66,7 @@ final class AviationQuoteExportController
                 ]);
             }
             $signature = $db->selectOne('SELECT signature FROM aviation.agent_control()')?->signature;
-            $payload = $ninja->gmailDraft(config('aviation.gmail_sender'), $row->buyer_email, $row->quote_number, $pdf, $signature);
+            $payload = $ninja->gmailDraft(config('aviation.gmail_sender'), $row->buyer_email, $row->quote_number, $pdf, $signature, $row->part_number);
         } catch (InvalidArgumentException|RuntimeException $exception) {
             if ($exception instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface
                 || $exception instanceof \Illuminate\Database\QueryException) {
@@ -77,6 +80,39 @@ final class AviationQuoteExportController
         )?->claimed === true, 409, 'Gmail draft creation is already claimed. Reconcile before retrying.');
 
         return response()->json(['quote_id' => $quote, 'gmail' => $payload]);
+    }
+
+    public function markSent(int $quote, InvoiceNinjaQuotes $ninja): JsonResponse
+    {
+        $db = DB::connection('aviation');
+        $row = $db->selectOne('SELECT * FROM aviation.customer_quote_to_mark_sent(?)', [$quote]);
+        abort_if($row === null, 409, 'This quote is not waiting to be marked as sent.');
+        try {
+            $ninja->markBuyerQuoteSent($row->invoice_ninja_quote_id, $row->client_id, $row->quote_number, BigDecimal::of($row->price));
+        } catch (InvalidArgumentException|RuntimeException) {
+            abort(502, 'Invoice Ninja did not mark the quote as sent.');
+        }
+        $db->selectOne('SELECT aviation.record_customer_quote_marked_sent(?) AS id', [$quote]);
+
+        return response()->json(['quote_id' => $quote, 'sent' => true]);
+    }
+
+    // The buyer's first quote in a currency: the same client mapping the panel makes before its PDF.
+    private function mapClient(ConnectionInterface $db, InvoiceNinjaQuotes $ninja, int $quote): bool
+    {
+        $target = $db->selectOne('SELECT * FROM aviation.approved_quote_target(?)', [$quote]);
+        if ($target === null) {
+            return false;
+        }
+        try {
+            $currency = $ninja->currencyId($target->currency);
+        } catch (InvalidArgumentException|RuntimeException) {
+            abort(502, 'Invoice Ninja currency requires review.');
+        }
+
+        return $db->selectOne('SELECT aviation.map_panel_quote_client(?, ?, ?, ?) AS id', [
+            $target->deal_id, $quote, null, $currency,
+        ])?->id !== null;
     }
 
     private function resolveClient(ConnectionInterface $db, InvoiceNinjaQuotes $ninja, object $row): string
