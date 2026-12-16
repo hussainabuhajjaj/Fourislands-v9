@@ -235,6 +235,18 @@ final class InvoiceNinjaQuotes
             && in_array($quote['status_id'] ?? null, [2, '2', 3, '3'], true);
     }
 
+    /** Sets the status only; Invoice Ninja sends no email. */
+    public function markBuyerQuoteSent(string $id, string $clientId, string $number, BigDecimal $price): void
+    {
+        if ($this->buyerQuoteWasSent($id, $clientId, $number, $price)) {
+            return;
+        }
+        $this->requireSuccess($this->request()->acceptJson()->post('/api/v1/quotes/bulk', ['action' => 'mark_sent', 'ids' => [$id]]));
+        if (! $this->buyerQuoteWasSent($id, $clientId, $number, $price)) {
+            throw new RuntimeException('Invoice Ninja did not mark the quote as sent.');
+        }
+    }
+
     public function supplierRfqWasSent(string $externalId, string $vendorId, string $number): bool
     {
         if (! $this->validId($externalId) || ! $this->validId($vendorId) || ! $this->validId($number)) {
@@ -351,9 +363,23 @@ final class InvoiceNinjaQuotes
             throw new InvalidArgumentException('Invalid quote invitation.');
         }
 
+        return $this->pdf("/api/v1/quote/{$invitationKey}/download");
+    }
+
+    public function downloadSupplierRfqPdf(string $externalId): string
+    {
+        if (! $this->validId($externalId)) {
+            throw new InvalidArgumentException('Invalid Invoice Ninja RFQ reference.');
+        }
+
+        return $this->pdf("/api/v1/rfqs/{$externalId}/download");
+    }
+
+    private function pdf(string $path): string
+    {
         $response = $this->request()->accept('application/pdf')
             ->timeout(30)->withOptions(['stream' => true])
-            ->get("/api/v1/quote/{$invitationKey}/download");
+            ->get($path);
         $body = $response->toPsrResponse()->getBody();
 
         try {
@@ -371,13 +397,13 @@ final class InvoiceNinjaQuotes
         }
 
         if (! $this->validPdf($pdf)) {
-            throw new RuntimeException('Invoice Ninja returned an invalid or oversized quote PDF.');
+            throw new RuntimeException('Invoice Ninja returned an invalid or oversized PDF.');
         }
 
         return $pdf;
     }
 
-    public function gmailDraft(string $sender, string $recipient, string $quoteNumber, string $pdf, ?string $signature = null): array
+    public function gmailDraft(string $sender, string $recipient, string $quoteNumber, string $pdf, ?string $signature = null, ?string $partNumber = null): array
     {
         if (! filter_var($sender, FILTER_VALIDATE_EMAIL) || ! filter_var($recipient, FILTER_VALIDATE_EMAIL)
             || ! $this->validId($quoteNumber) || ! $this->validPdf($pdf)) {
@@ -387,8 +413,9 @@ final class InvoiceNinjaQuotes
         $message = (new Email)
             ->from($sender)
             ->to($recipient)
-            ->subject("Quote {$quoteNumber}")
-            ->text('Thank you for your inquiry. Please find our quotation attached.'.($signature ? "\n\n".$signature : ''))
+            ->subject("Quote {$quoteNumber}".($partNumber ? " - {$partNumber}" : ''))
+            ->text('Thank you for your inquiry'.($partNumber ? " for part number {$partNumber}" : '').'. Please find our quotation attached.'
+                .($partNumber ? ' To order, please reply with your purchase order.' : '').($signature ? "\n\n".$signature : ''))
             ->attach($pdf, "{$quoteNumber}.pdf", 'application/pdf');
 
         return ['message' => ['raw' => rtrim(strtr(base64_encode($message->toString()), '+/', '-_'), '=')]];

@@ -74,4 +74,50 @@ class AviationQuoteExportEndpointTest extends TestCase
         Http::assertSentCount(6);
         $this->assertCount(1, Http::recorded(fn ($request) => $request->url() === $origin.'/api/v1/quotes'));
     }
+
+    public function test_marks_the_emailed_quote_sent_in_invoice_ninja_without_an_invoice_ninja_email(): void
+    {
+        $origin = 'https://new.fourislands.net';
+        config(['aviation.quote_token_sha256' => hash('sha256', 'fixture-token'),
+            'aviation.invoice_ninja_origin' => $origin, 'aviation.invoice_ninja_token' => 'fixture-ninja-token']);
+        $database = \Mockery::mock(ConnectionInterface::class);
+        DB::partialMock()->shouldReceive('connection')->with('aviation')->andReturn($database);
+        $database->shouldReceive('selectOne')->with('SELECT * FROM aviation.customer_quote_to_mark_sent(?)', [9])
+            ->twice()->andReturn((object) ['invoice_ninja_quote_id' => 'fixtureQuote', 'client_id' => 'fixtureClient',
+                'quote_number' => 'FI-8-V2', 'price' => '327.82'], null);
+        $database->shouldReceive('selectOne')->with('SELECT aviation.record_customer_quote_marked_sent(?) AS id', [9])
+            ->once()->andReturn((object) ['id' => 9]);
+
+        Http::preventStrayRequests();
+        $quote = ['id' => 'fixtureQuote', 'client_id' => 'fixtureClient', 'number' => 'FI-8-V2', 'amount' => '327.82', 'status_id' => '1'];
+        Http::fake([
+            $origin.'/api/v1/quotes/bulk' => Http::response(['data' => []]),
+            $origin.'/api/v1/quotes/fixtureQuote' => Http::sequence()->push(['data' => $quote])->push(['data' => [...$quote, 'status_id' => '2']]),
+        ]);
+
+        $this->withToken('fixture-token')->postJson('/api/aviation/quotes/9/mark-sent')->assertOk()->assertJsonPath('sent', true);
+        $this->withToken('fixture-token')->postJson('/api/aviation/quotes/9/mark-sent')->assertStatus(409);
+        $this->postJson('/api/aviation/quotes/9/mark-sent', [], ['Authorization' => 'Bearer wrong'])->assertUnauthorized();
+        Http::assertSent(fn ($request) => $request->url() === $origin.'/api/v1/quotes/bulk'
+            && $request->data() === ['action' => 'mark_sent', 'ids' => ['fixtureQuote']]);
+    }
+
+    public function test_first_quote_for_a_buyer_maps_the_client_and_an_unapproved_quote_is_refused(): void
+    {
+        $origin = 'https://new.fourislands.net';
+        config(['aviation.quote_token_sha256' => hash('sha256', 'fixture-token'),
+            'aviation.invoice_ninja_origin' => $origin, 'aviation.invoice_ninja_token' => 'fixture-ninja-token']);
+        $database = \Mockery::mock(ConnectionInterface::class);
+        DB::partialMock()->shouldReceive('connection')->with('aviation')->andReturn($database);
+        $database->shouldReceive('selectOne')->with('SELECT * FROM aviation.customer_quote_export_input(?)', [9])->once()->andReturn(null);
+        $database->shouldReceive('selectOne')->with('SELECT * FROM aviation.approved_quote_target(?)', [9])
+            ->once()->andReturn((object) ['deal_id' => 8, 'currency' => 'USD']);
+        // map_panel_quote_client returns nothing unless an operator approved the quote.
+        $database->shouldReceive('selectOne')->with('SELECT aviation.map_panel_quote_client(?, ?, ?, ?) AS id', [8, 9, null, '1'])
+            ->once()->andReturn(null);
+        Http::preventStrayRequests();
+        Http::fake([$origin.'/api/v1/statics*' => Http::response(['currencies' => [['id' => '1', 'code' => 'USD']]])]);
+
+        $this->withToken('fixture-token')->postJson('/api/aviation/quotes/9/export')->assertUnprocessable();
+    }
 }

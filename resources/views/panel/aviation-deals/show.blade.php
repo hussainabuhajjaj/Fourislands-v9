@@ -33,8 +33,55 @@
                 <div><strong>Next step</strong>{{ $stage[1] }}</div>
             </div>
         @endif
+        @if (in_array($deal->status, ['new', 'needs_review', 'sourcing', 'rfq_sent', 'quotes_received', 'quoted'], true))
+            {{-- The buyer said no, or the part cannot be supplied: the operator ends the deal. --}}
+            <form method="POST" action="{{ route('panel.aviation-deals.close', $deal->id) }}" class="form-inline mb-3">
+                @csrf
+                <label class="sr-only" for="close-reason">Reason for closing deal {{ $deal->id }} as lost</label>
+                <input id="close-reason" name="reason" class="form-control form-control-sm mr-2" required minlength="3" maxlength="300"
+                    placeholder="Reason, e.g. buyer declined our price" aria-describedby="close-help">
+                <button type="submit" class="btn btn-outline-danger btn-sm">Close as lost</button>
+                <small id="close-help" class="fi-muted ml-2">Final: the agents stop working on this deal.</small>
+                @if ($errors->close->any())
+                    <span class="text-danger ml-2" role="alert">{{ $errors->close->first() }}</span>
+                @endif
+            </form>
+        @endif
+        @if ($failedSends)
+            <section class="mb-3" aria-labelledby="failed-sends-title">
+                <h3 class="h6" id="failed-sends-title">Emails that could not be sent</h3>
+                <ul class="list-unstyled mb-0">
+                    @foreach ($failedSends as $failed)
+                        <li class="mb-1">
+                            <form method="POST" action="{{ route('panel.aviation-deals.retry-send', [$deal->id, $failed->id]) }}" class="form-inline">
+                                @csrf
+                                <span class="mr-2">{{ $failed->label }} · <span class="text-warning">{{ $failed->error }}</span></span>
+                                <button type="submit" class="btn btn-outline-primary btn-sm">Retry send</button>
+                            </form>
+                        </li>
+                    @endforeach
+                </ul>
+                @if ($errors->retry->any())
+                    <span class="text-danger" role="alert">{{ $errors->retry->first() }}</span>
+                @endif
+            </section>
+        @endif
+        @if (str_ends_with((string) $deal->buyer_email, '@email-needed.invalid'))
+            {{-- StockMarket digests name the buyer but not its email (053); quoting waits for it. --}}
+            <form method="POST" action="{{ route('panel.aviation-deals.buyer-email', $deal->id) }}" class="form-inline mb-3">
+                @csrf
+                <label class="mr-2" for="buyer-email">Buyer email</label>
+                <input id="buyer-email" name="email" type="email" class="form-control form-control-sm mr-2" required maxlength="254"
+                    dir="ltr" autocomplete="off" aria-describedby="buyer-email-help">
+                <button type="submit" class="btn btn-primary btn-sm">Save buyer email</button>
+                <small id="buyer-email-help" class="fi-muted ml-2">From the request on StockMarket. The agent quotes the buyer once it is set.</small>
+                @if ($errors->buyer->any())
+                    <span class="text-danger ml-2" role="alert">{{ $errors->buyer->first() }}</span>
+                @endif
+            </form>
+        @endif
         <dl class="fi-facts">
-            @foreach (['Buyer email' => $deal->buyer_email, 'Certificates' => $deal->certificates, 'Also accepts' => implode(', ', $terms['alternates']), 'Urgency' => $terms['aog'] ? 'AOG' : '', 'Source' => $deal->source, 'Reference' => $deal->reference] as $label => $value)
+            @foreach (['Buyer email' => str_ends_with((string) $deal->buyer_email, '@email-needed.invalid') ? '' : $deal->buyer_email, 'Certificates' => $deal->certificates, 'Also accepts' => implode(', ', $terms['alternates']), 'Urgency' => $terms['aog'] ? 'AOG' : '', 'Source' => $deal->source, 'Reference' => $deal->reference] as $label => $value)
                 <div><dt>{{ $label }}</dt><dd><bdi>{{ $value ?: '—' }}</bdi></dd></div>
             @endforeach
         </dl>
@@ -320,6 +367,12 @@
                             <td data-label="Valid until">{{ $offer->valid_until ?: '—' }}</td>
                             <td data-label="Review">
                                 {{ $offer->review_reasons ?: 'No parser flags' }}
+                                @if (str_contains((string) $offer->review_reasons, 'colleague_address'))
+                                    <form class="mt-2" method="POST" action="{{ route('panel.aviation-deals.offers.accept-sender', [$deal->id, $offer->id]) }}">
+                                        @csrf
+                                        <button type="submit" class="btn btn-outline-secondary btn-sm">Accept sender for this supplier</button>
+                                    </form>
+                                @endif
                                 @if ($canPrice && ! $offer->review_reasons && $offer->currency)
                                     @php($editingOffer = old('offer_id') == $offer->id && $errors->pricing->any())
                                     <details class="mt-2" @if($editingOffer) open @endif>
@@ -358,6 +411,20 @@
 <section class="card mt-4" id="deal-quotes">
     <div class="card-body">
         <h2 class="h4">Buyer quote versions</h2>
+        @if (in_array($deal->status, ['new', 'needs_review', 'sourcing', 'rfq_sent', 'quotes_received', 'quoted'], true))
+            <form method="POST" action="{{ route('panel.aviation-deals.markup.update', $deal->id) }}" class="form-inline mb-3">
+                @csrf
+                @method('PATCH')
+                <label class="mr-2" for="deal-markup">Markup for this deal (%)</label>
+                <input id="deal-markup" name="percent" type="number" min="15" max="99" step="0.01" class="form-control form-control-sm mr-2"
+                    value="{{ $errors->markup->any() ? old('percent') : $markup }}" placeholder="Standard" aria-describedby="deal-markup-help">
+                <button type="submit" class="btn btn-outline-primary btn-sm">Save markup</button>
+                <small id="deal-markup-help" class="fi-muted ml-2">Leave empty for the standard markup. A quote waiting for your approval is priced again.</small>
+                @if ($errors->markup->any())
+                    <span class="text-danger ml-2" role="alert">{{ $errors->markup->first() }}</span>
+                @endif
+            </form>
+        @endif
         <div class="table-responsive">
             <table class="table fi-rows">
                 <thead><tr><th scope="col">Version</th><th scope="col">Cost</th><th scope="col">Margin</th><th scope="col">Buyer total</th><th scope="col">Status</th><th scope="col">Review</th></tr></thead>
@@ -396,7 +463,7 @@
                                 @elseif ($canPrice && $quote->status === 'draft')
                                     <form method="POST" action="{{ route('panel.aviation-deals.quotes.approve', [$deal->id, $quote->id]) }}">
                                         @csrf
-                                        <button type="submit" class="btn btn-outline-primary btn-sm">Approve version {{ $quote->version }}</button>
+                                        <button type="submit" class="btn btn-outline-primary btn-sm">Approve V{{ $quote->version }} and send to buyer</button>
                                     </form>
                                 @endif
                                 @if ($quote->status === 'sent' && $deal->status === 'quoted' && ! $order)

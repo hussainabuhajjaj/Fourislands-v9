@@ -289,7 +289,7 @@ class AviationInvoiceNinjaTest extends TestCase
     {
         Http::fake([self::ORIGIN.'/*' => Http::response('<html>Sign in</html>')]);
 
-        $this->expectExceptionMessage('invalid or oversized quote PDF');
+        $this->expectExceptionMessage('invalid or oversized PDF');
         app(InvoiceNinjaQuotes::class)->downloadPdf('fixtureInvitation');
     }
 

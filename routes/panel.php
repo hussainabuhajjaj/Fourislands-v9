@@ -58,6 +58,7 @@ Route::group(['prefix' => 'panel', 'as' => 'panel.'], function () {
             Route::get('/{deal}', [AviationDealController::class, 'show'])->whereNumber('deal')->name('show');
             Route::post('/{deal}/suppliers', [AviationDealController::class, 'storeSupplier'])->whereNumber('deal')->name('suppliers.store');
             Route::patch('/{deal}/buyer', [AviationDealController::class, 'updateBuyer'])->whereNumber('deal')->name('buyer.update');
+            Route::patch('/{deal}/markup', [AviationDealController::class, 'updateMarkup'])->whereNumber('deal')->name('markup.update');
             Route::patch('/{deal}/terms', [AviationDealController::class, 'updateTerms'])->whereNumber('deal')->name('terms.update');
             Route::patch('/{deal}/suppliers/{listing}', [AviationDealController::class, 'storeSupplier'])
                 ->whereNumber(['deal', 'listing'])->name('suppliers.update');
@@ -75,10 +76,15 @@ Route::group(['prefix' => 'panel', 'as' => 'panel.'], function () {
                 ->whereNumber(['deal', 'rfq'])->middleware('throttle:30,1')->name('rfqs.replies.store');
             Route::post('/{deal}/rfqs/{rfq}/decline', [AviationDealController::class, 'declineRfq'])
                 ->whereNumber(['deal', 'rfq'])->name('rfqs.decline');
+            Route::post('/{deal}/close', [AviationDealController::class, 'closeLost'])->whereNumber('deal')->name('close');
+            Route::post('/{deal}/buyer-email', [AviationDealController::class, 'setBuyerEmail'])->whereNumber('deal')->name('buyer-email');
+            Route::post('/{deal}/failed-sends/{approval}/retry', [AviationDealController::class, 'retryFailedSend'])->whereNumber(['deal', 'approval'])->name('retry-send');
             Route::post('/{deal}/supplier-search', [AviationDealController::class, 'findSuppliers'])
                 ->whereNumber('deal')->middleware('throttle:10,1')->name('suppliers.search');
             Route::post('/{deal}/offers/{offer}/price', [AviationDealController::class, 'priceOffer'])
                 ->whereNumber(['deal', 'offer'])->middleware('throttle:30,1')->name('offers.price');
+            Route::post('/{deal}/offers/{offer}/accept-sender', [AviationDealController::class, 'acceptOfferSender'])
+                ->whereNumber(['deal', 'offer'])->name('offers.accept-sender');
             Route::post('/{deal}/quotes/{quote}/approve', [AviationDealController::class, 'approveBuyerQuote'])
                 ->whereNumber(['deal', 'quote'])->name('quotes.approve');
             Route::post('/{deal}/quotes/{quote}/negotiate', [AviationDealController::class, 'negotiate'])

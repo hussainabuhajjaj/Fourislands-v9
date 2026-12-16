@@ -8,7 +8,7 @@ return $input.all().map(item => {
   const dropped = {};
   checks.filter(check => check.search_id === finish.search_id && !check.passed)
     .forEach(check => { dropped[check.reason] = (dropped[check.reason] || 0) + 1; });
-  const reasons = Object.entries(dropped).map(([reason, count]) => count + ' ' + reason).join(', ');
-  const summary = (finish.summary || '') + (reasons ? '; page check dropped ' + reasons : '');
+  const reasons = Object.entries(dropped).map(([reason, count]) => reason + ' (' + count + ')').join(', ');
+  const summary = (finish.summary || '') + (reasons ? '. Removed after checking the page: ' + reasons : '');
   return {json: {...finish, summary: summary.slice(0, 300) || null}};
 });

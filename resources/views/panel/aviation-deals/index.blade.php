@@ -133,7 +133,7 @@
             <div class="form-row">
                 <fieldset class="form-group col-md-6 fi-plain">
                     <legend class="col-form-label pt-0">Send automatically in Send mode</legend>
-                    @foreach (['intake_acknowledgement' => 'Buyer acknowledgements', 'supplier_rfq' => 'Supplier RFQs'] as $type => $label)
+                    @foreach (['intake_acknowledgement' => 'Buyer acknowledgements', 'supplier_rfq' => 'Supplier RFQs', 'supplier_follow_up' => 'Supplier follow-up questions', 'supplier_chase' => 'Reminders to suppliers who have not replied'] as $type => $label)
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="auto-{{ $type }}" name="auto_send_types[]" value="{{ $type }}"
                                 @checked(in_array($type, old('auto_send_types', isset($control->auto_send_types) ? explode(',', trim($control->auto_send_types, '{}')) : []), true))>

@@ -195,6 +195,32 @@ class AviationDealsPanelTest extends TestCase
             ->assertRedirect('/panel/aviation-deals/42');
     }
 
+    public function test_operator_changes_a_deals_markup_and_the_waiting_quote_is_priced_again(): void
+    {
+        $db = \Mockery::mock(ConnectionInterface::class);
+        DB::partialMock()->shouldReceive('connection')->with('aviation')->andReturn($db);
+        $db->shouldReceive('selectOne')->with('SELECT * FROM aviation.set_deal_markup(?, CAST(? AS numeric), ?)', [42, '25', 'admin:7'])
+            ->once()->andReturn((object) ['id' => 42, 'quote_id' => 81, 'supplier_quote_id' => 8, 'currency' => 'USD',
+                'currency_places' => 2, 'exchange_rate_id' => null]);
+        $db->shouldReceive('selectOne')->with('SELECT * FROM aviation.existing_customer_quote(?, ?)', [42, 'markup-81'])->once()->andReturn(null);
+        $db->shouldReceive('selectOne')->with(\Mockery::pattern('/quote_margin_input/'), [42, 8, 'USD', 2, null])->once()
+            ->andReturn((object) ['payload' => json_encode(['unit_cost' => '1000', 'quantity' => 2, 'cost_currency' => 'USD',
+                'quote_currency' => 'USD', 'currency_places' => 2, 'buyer_id' => 3, 'condition' => 'NE', 'aog' => false,
+                'rules' => [['id' => 2, 'currency' => 'USD', 'margin_rate' => '0.25', 'min_cost' => '0', 'max_cost' => null,
+                    'min_margin' => '0', 'handling_fee' => '0', 'freight_fee' => '0', 'buyer_id' => null, 'condition' => null, 'aog' => null]],
+                'exchange_rate' => null])]);
+        $db->shouldReceive('selectOne')->with(\Mockery::pattern('/record_customer_quote/'),
+            \Mockery::on(fn ($values) => $values[2] === 'markup-81' && json_decode($values[3])->price === '2500.00'))
+            ->once()->andReturn((object) ['id' => 82, 'version' => 2]);
+
+        $admin = new Admin;
+        $admin->id = 7;
+        $this->actingAs($admin, 'admin')->withoutMiddleware(PermissionMiddleware::class);
+        $this->patch('/panel/aviation-deals/42/markup', ['percent' => '25'])
+            ->assertRedirect('/panel/aviation-deals/42')->assertSessionHas('marketplace_saved', 'Buyer quote version 2 is ready for review.');
+        $this->patch('/panel/aviation-deals/42/markup', ['percent' => '10'])->assertSessionHasErrorsIn('markup', 'percent');
+    }
+
     public function test_deal_terms_reject_unknown_conditions(): void
     {
         DB::partialMock()->shouldNotReceive('connection');

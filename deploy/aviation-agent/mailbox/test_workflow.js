@@ -12,7 +12,9 @@ assert.deepEqual(next('Every 5 Minutes'), ['Read Agent Control']);
 const allowed = new Function('$json', 'return ' + workflow.nodes.find(n => n.name === 'Agents Allowed')
   .parameters.conditions.conditions[0].leftValue.slice(3, -2));
 assert.deepEqual(['paused', 'shadow', 'draft', 'send'].map(mode => allowed({mode})), [false, false, true, true]);
-assert.deepEqual(next('Restore Trigger Input'), ['Search Inbox']);
+assert.deepEqual(next('Restore Trigger Input'), ['Search Sent RFQs', 'Search Inbox'], 'sent mail first');
+assert.deepEqual(next('Read Sent'), ['Record Sent RFQ']);
+assert.ok(workflow.nodes.find(n => n.name === 'Search Sent RFQs').position[1] < workflow.nodes.find(n => n.name === 'Search Inbox').position[1], 'n8n runs the upper branch first');
 assert.match(workflow.nodes.find(n => n.name === 'Search Inbox').parameters.url, /-label%3AFI-Sorted%20-label%3AIntake/);
 assert.deepEqual(next('Read Headers'), ['Link to Deal']);
 const requests = workflow.nodes.filter(n => n.type === 'n8n-nodes-base.httpRequest');
@@ -22,9 +24,16 @@ assert.deepEqual(requests.filter(n => n.parameters.method === 'POST').map(n => n
 // Headers: the address inside angle brackets, lowercased; bulk by unsubscribe header or Gmail category.
 const message = {id: 'm1', threadId: 't1', labelIds: ['INBOX'], payload: {headers: [
   {name: 'From', value: 'Buyer <Buyer@Example.com>'}, {name: 'Subject', value: 'Re: PN 123'}]}};
-assert.deepEqual(run('read_headers.js', message).json, {id: 'm1', thread: 't1', sender: 'buyer@example.com', subject: 'Re: PN 123', bulk: false});
+assert.deepEqual(run('read_headers.js', message).json, {id: 'm1', thread: 't1', sender: 'buyer@example.com', subject: 'Re: PN 123', bulk: false, received: null});
+assert.equal(run('read_headers.js', {...message, internalDate: '1796850000000'}).json.received, '2026-12-09T21:00:00.000Z', 'Gmail receipt time');
 message.labelIds.push('CATEGORY_PROMOTIONS');
 assert.equal(run('read_headers.js', message).json.bulk, true);
+
+// Sent mail: every To address, lowercased, with Gmail's own time.
+assert.deepEqual(run('read_sent.js', {id: 's1', internalDate: '1796850000000', payload: {headers: [
+  {name: 'To', value: '"Sales, CSW" <Sales@CSWaero.com>, info@nsndepot.com'}, {name: 'Subject', value: 'RFQ 31 - MS21140U0502'}]}}).json,
+  {id: 's1', subject: 'RFQ 31 - MS21140U0502', recipients: 'sales@cswaero.com,info@nsndepot.com', sent: '2026-12-09T21:00:00.000Z'});
+assert.equal(run('read_sent.js', {id: 's2'}).json.recipients, '');
 
 // Labels: deal mail is never archived; only unmatched, unflagged bulk mail leaves the inbox.
 const headers = bulk => () => ({item: {json: {id: 'm1', bulk}}});

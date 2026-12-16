@@ -64,13 +64,13 @@ class AviationAgentControlTest extends TestCase
             ->once()->andReturn((object) ['mode' => 'send']);
         $db->shouldReceive('selectOne')->with(
             'SELECT aviation.set_agent_send_policy(CAST(? AS text[]), CAST(? AS text[]), ?) AS ok',
-            ['{intake_acknowledgement,supplier_rfq}', '{@example.com,me@fourislands.net}', 'admin:7']
+            ['{intake_acknowledgement,supplier_rfq,supplier_chase}', '{@example.com,me@fourislands.net}', 'admin:7']
         )->once()->andReturn((object) ['ok' => true]);
 
         $this->actingAs($this->admin(), 'admin')->withoutMiddleware(PermissionMiddleware::class)
             ->patch('/panel/aviation-deals/agent-control', [
                 'mode' => 'send', 'reviewer_email' => 'reviewer@example.test',
-                'auto_send_types' => ['intake_acknowledgement', 'supplier_rfq'],
+                'auto_send_types' => ['intake_acknowledgement', 'supplier_rfq', 'supplier_chase'],
                 'recipient_allowlist' => "@Example.com\nme@fourislands.net",
             ])->assertRedirect('/panel/aviation-deals')->assertSessionHas('agents_saved', 'Agents are now send.');
     }

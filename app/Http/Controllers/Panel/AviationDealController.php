@@ -101,7 +101,7 @@ final class AviationDealController extends Controller
             'mode' => 'required|in:paused,shadow,draft,send',
             'reviewer_email' => 'nullable|email:rfc|max:254',
             'auto_send_types' => 'array',
-            'auto_send_types.*' => 'in:intake_acknowledgement,supplier_rfq',
+            'auto_send_types.*' => 'in:intake_acknowledgement,supplier_rfq,supplier_follow_up,supplier_chase',
             'recipient_allowlist' => ['nullable', 'string', 'max:2000'],
         ]);
         // One entry per line or comma: a full address or @domain.
@@ -153,6 +153,7 @@ final class AviationDealController extends Controller
         $offers = $db->select('SELECT * FROM aviation.panel_supplier_offers(?)', [$deal->id]);
 
         $quotes = $db->select('SELECT * FROM aviation.panel_buyer_quotes(?)', [$deal->id]);
+        $markup = $db->selectOne('SELECT aviation.panel_deal_markup(?) AS percent', [$deal->id])?->percent;
         $negotiations = $db->select('SELECT * FROM aviation.panel_negotiation_rounds(?)', [$deal->id]);
         $rates = $db->select('SELECT * FROM aviation.panel_offer_exchange_rates(?)', [$deal->id]);
 
@@ -169,9 +170,10 @@ final class AviationDealController extends Controller
         $timelinePage = max(1, min(10000, $request->integer('activity_page', 1)));
         $timeline = $db->select('SELECT * FROM aviation.panel_deal_timeline(?, ?, ?)',
             [$deal->id, $timelineKind, ($timelinePage - 1) * 50]);
+        $failedSends = $db->select('SELECT * FROM aviation.panel_failed_sends(?)', [$deal->id]);
 
-        return view('panel.aviation-deals.show', compact('deal', 'terms', 'suppliers', 'supplierSearch', 'offers', 'quotes', 'negotiations', 'rates', 'order', 'fulfillment',
-            'shipping', 'documents', 'shippingIssues', 'timelineKinds', 'timelineKind', 'timelinePage', 'timeline'));
+        return view('panel.aviation-deals.show', compact('deal', 'terms', 'suppliers', 'supplierSearch', 'offers', 'quotes', 'markup', 'negotiations', 'rates', 'order', 'fulfillment',
+            'shipping', 'documents', 'shippingIssues', 'timelineKinds', 'timelineKind', 'timelinePage', 'timeline', 'failedSends'));
     }
 
     public function storeSupplier(Request $request, int $deal, ?int $listing = null): RedirectResponse
@@ -231,6 +233,28 @@ final class AviationDealController extends Controller
         }
 
         return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved', 'Accepted conditions and urgency saved.');
+    }
+
+    public function updateMarkup(
+        Request $request, int $deal, QuoteMarginCalculator $calculator, AviationQuoteController $price
+    ): RedirectResponse {
+        $percent = $request->validateWithBag('markup', [
+            'percent' => ['nullable', 'numeric', 'decimal:0,2', 'min:15', 'max:99'],
+        ])['percent'] ?? null;
+        $saved = DB::connection('aviation')->selectOne('SELECT * FROM aviation.set_deal_markup(?, CAST(? AS numeric), ?)',
+            [$deal, $percent, 'admin:'.$request->user('admin')->getAuthIdentifier()]);
+        if ($saved === null) {
+            return back()->withErrors(['percent' => 'The markup can only change before the buyer orders.'], 'markup');
+        }
+        if ($saved->quote_id !== null) {
+            $request->merge(['request_key' => 'markup-'.$saved->quote_id, 'quote_currency' => $saved->currency,
+                'currency_places' => $saved->currency_places, 'exchange_rate_id' => $saved->exchange_rate_id]);
+
+            return $this->priceOffer($request, $deal, (int) $saved->supplier_quote_id, $calculator, $price);
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved',
+            $percent === null ? 'This deal uses the standard markup.' : "Markup for this deal set to {$percent}%.");
     }
 
     public function removeSupplier(Request $request, int $deal, int $listing): RedirectResponse
@@ -387,6 +411,20 @@ final class AviationDealController extends Controller
             ->with('marketplace_saved', 'Buyer quote version '.$quote->version.' is ready for review.');
     }
 
+    public function acceptOfferSender(Request $request, int $deal, int $offer): RedirectResponse
+    {
+        $result = DB::connection('aviation')->selectOne(
+            'SELECT aviation.accept_offer_sender(?, ?, ?) AS id',
+            [$deal, $offer, 'admin:'.$request->user('admin')->getAuthIdentifier()],
+        );
+        if ($result?->id === null) {
+            return back()->withErrors(['quote' => 'This offer has no sender to accept.'], 'pricing');
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)
+            ->with('marketplace_saved', 'Sender accepted for this offer.');
+    }
+
     public function approveBuyerQuote(Request $request, int $deal, int $quote): RedirectResponse
     {
         $result = DB::connection('aviation')->selectOne(
@@ -398,7 +436,7 @@ final class AviationDealController extends Controller
         }
 
         return redirect()->route('panel.aviation-deals.show', $deal)
-            ->with('marketplace_saved', 'Buyer quote version approved for export.');
+            ->with('marketplace_saved', 'Approved. The agent issues the Invoice Ninja quote and emails it to the buyer within a few minutes.');
     }
 
     public function negotiate(Request $request, int $deal, int $quote): RedirectResponse
@@ -433,6 +471,42 @@ final class AviationDealController extends Controller
 
         return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved',
             'RFQ #'.$rfq.' marked as declined. When every seller has declined, the supplier finder searches for more.');
+    }
+
+    public function closeLost(Request $request, int $deal): RedirectResponse
+    {
+        $reason = $request->validate(['reason' => 'required|string|min:3|max:300'])['reason'];
+        $closed = DB::connection('aviation')->selectOne('SELECT aviation.close_deal_lost(?, ?, ?) AS id',
+            [$deal, $reason, 'admin:'.$request->user('admin')->getAuthIdentifier()]);
+        if ($closed?->id === null) {
+            return back()->withErrors(['close' => 'Only an open deal before the buyer PO can be closed as lost.'], 'close');
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved', 'Deal #'.$deal.' closed as lost.');
+    }
+
+    public function setBuyerEmail(Request $request, int $deal): RedirectResponse
+    {
+        $email = $request->validate(['email' => 'required|email|max:254'])['email'];
+        $saved = DB::connection('aviation')->selectOne('SELECT aviation.set_deal_buyer_email(?, ?, ?) AS id',
+            [$deal, $email, 'admin:'.$request->user('admin')->getAuthIdentifier()]);
+        if ($saved?->id === null) {
+            return back()->withErrors(['email' => 'Only a StockMarket deal still missing the buyer email can be updated here.'], 'buyer');
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved', 'Buyer email saved for deal #'.$deal.'.');
+    }
+
+    public function retryFailedSend(Request $request, int $deal, int $approval): RedirectResponse
+    {
+        $retried = DB::connection('aviation')->selectOne('SELECT aviation.retry_failed_send(?, ?) AS id',
+            [$approval, 'admin:'.$request->user('admin')->getAuthIdentifier()]);
+        if ($retried?->id === null) {
+            return back()->withErrors(['retry' => 'That email cannot be retried: it was already retried, sent, or replaced.'], 'retry');
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved',
+            'Retry queued. The agent sends it within a few minutes while agents are in send mode, if the recipient is allowed.');
     }
 
     public function findSuppliers(Request $request, int $deal): RedirectResponse
