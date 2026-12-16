@@ -58,6 +58,7 @@ Route::group(['prefix' => 'panel', 'as' => 'panel.'], function () {
             Route::get('/{deal}', [AviationDealController::class, 'show'])->whereNumber('deal')->name('show');
             Route::post('/{deal}/suppliers', [AviationDealController::class, 'storeSupplier'])->whereNumber('deal')->name('suppliers.store');
             Route::patch('/{deal}/buyer', [AviationDealController::class, 'updateBuyer'])->whereNumber('deal')->name('buyer.update');
+            Route::patch('/{deal}/markup', [AviationDealController::class, 'updateMarkup'])->whereNumber('deal')->name('markup.update');
             Route::patch('/{deal}/terms', [AviationDealController::class, 'updateTerms'])->whereNumber('deal')->name('terms.update');
             Route::patch('/{deal}/suppliers/{listing}', [AviationDealController::class, 'storeSupplier'])
                 ->whereNumber(['deal', 'listing'])->name('suppliers.update');

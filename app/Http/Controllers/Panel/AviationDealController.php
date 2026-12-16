@@ -153,6 +153,7 @@ final class AviationDealController extends Controller
         $offers = $db->select('SELECT * FROM aviation.panel_supplier_offers(?)', [$deal->id]);
 
         $quotes = $db->select('SELECT * FROM aviation.panel_buyer_quotes(?)', [$deal->id]);
+        $markup = $db->selectOne('SELECT aviation.panel_deal_markup(?) AS percent', [$deal->id])?->percent;
         $negotiations = $db->select('SELECT * FROM aviation.panel_negotiation_rounds(?)', [$deal->id]);
         $rates = $db->select('SELECT * FROM aviation.panel_offer_exchange_rates(?)', [$deal->id]);
 
@@ -171,7 +172,7 @@ final class AviationDealController extends Controller
             [$deal->id, $timelineKind, ($timelinePage - 1) * 50]);
         $failedSends = $db->select('SELECT * FROM aviation.panel_failed_sends(?)', [$deal->id]);
 
-        return view('panel.aviation-deals.show', compact('deal', 'terms', 'suppliers', 'supplierSearch', 'offers', 'quotes', 'negotiations', 'rates', 'order', 'fulfillment',
+        return view('panel.aviation-deals.show', compact('deal', 'terms', 'suppliers', 'supplierSearch', 'offers', 'quotes', 'markup', 'negotiations', 'rates', 'order', 'fulfillment',
             'shipping', 'documents', 'shippingIssues', 'timelineKinds', 'timelineKind', 'timelinePage', 'timeline', 'failedSends'));
     }
 
@@ -232,6 +233,28 @@ final class AviationDealController extends Controller
         }
 
         return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved', 'Accepted conditions and urgency saved.');
+    }
+
+    public function updateMarkup(
+        Request $request, int $deal, QuoteMarginCalculator $calculator, AviationQuoteController $price
+    ): RedirectResponse {
+        $percent = $request->validateWithBag('markup', [
+            'percent' => ['nullable', 'numeric', 'decimal:0,2', 'min:15', 'max:99'],
+        ])['percent'] ?? null;
+        $saved = DB::connection('aviation')->selectOne('SELECT * FROM aviation.set_deal_markup(?, CAST(? AS numeric), ?)',
+            [$deal, $percent, 'admin:'.$request->user('admin')->getAuthIdentifier()]);
+        if ($saved === null) {
+            return back()->withErrors(['percent' => 'The markup can only change before the buyer orders.'], 'markup');
+        }
+        if ($saved->quote_id !== null) {
+            $request->merge(['request_key' => 'markup-'.$saved->quote_id, 'quote_currency' => $saved->currency,
+                'currency_places' => $saved->currency_places, 'exchange_rate_id' => $saved->exchange_rate_id]);
+
+            return $this->priceOffer($request, $deal, (int) $saved->supplier_quote_id, $calculator, $price);
+        }
+
+        return redirect()->route('panel.aviation-deals.show', $deal)->with('marketplace_saved',
+            $percent === null ? 'This deal uses the standard markup.' : "Markup for this deal set to {$percent}%.");
     }
 
     public function removeSupplier(Request $request, int $deal, int $listing): RedirectResponse

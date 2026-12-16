@@ -76,6 +76,26 @@ BEGIN
         (SELECT next_step FROM aviation.panel_agent_board() WHERE id = fixture.id);
     INSERT INTO margin_rules (currency, margin_rate, approved) VALUES ('USD', 0.15, true);
     ASSERT aviation.quote_margin_input(fixture.id, offer, 'USD', 2) IS NOT NULL, 'missing MOQ does not block pricing';
+    -- 062. One deal's markup replaces the rule's rate and nothing else; operators only, never below 15%.
+    ASSERT NOT EXISTS (SELECT FROM aviation.set_deal_markup(fixture.id, 14.99, 'admin:1')), 'below the floor';
+    ASSERT NOT EXISTS (SELECT FROM aviation.set_deal_markup(fixture.id, 25, 'agent:x')), 'operators only';
+    SELECT * INTO STRICT claimed FROM aviation.set_deal_markup(fixture.id, 22.5, 'admin:1');
+    ASSERT claimed.id = fixture.id AND claimed.quote_id IS NULL, 'no waiting quote to price again';
+    ASSERT aviation.panel_deal_markup(fixture.id) = '22.5';
+    ASSERT (aviation.quote_margin_input(fixture.id, offer, 'USD', 2)->'rules'->0->>'margin_rate')::numeric = 0.225;
+    DECLARE waiting bigint;
+    BEGIN
+        INSERT INTO customer_quotes (deal_id, version, request_key, supplier_quote_id, cost, margin, price, currency)
+        VALUES (fixture.id, 902, 'auto-offer-y', offer, 2000.00, 450.00, 2450.00, 'USD') RETURNING id INTO waiting;
+        SELECT * INTO STRICT claimed FROM aviation.set_deal_markup(fixture.id, 20, 'admin:1');
+        ASSERT (claimed.quote_id, claimed.supplier_quote_id, claimed.currency_places) = (waiting, offer, 2), claimed::text;
+        UPDATE customer_quotes SET request_key = 'negotiation-1' WHERE id = waiting;
+        ASSERT (SELECT quote_id IS NULL FROM aviation.set_deal_markup(fixture.id, 20, 'admin:1')), 'a negotiated price stays';
+        RAISE EXCEPTION USING errcode = 'FI062';
+    EXCEPTION WHEN SQLSTATE 'FI062' THEN NULL;
+    END;
+    PERFORM aviation.set_deal_markup(fixture.id, NULL, 'admin:1');
+    ASSERT (aviation.quote_margin_input(fixture.id, offer, 'USD', 2)->'rules'->0->>'margin_rate')::numeric = 0.15, 'standard again';
     UPDATE deals SET buyer_target_unit_price = 1100, buyer_target_currency = 'USD' WHERE id = fixture.id;
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_auto_buyer_quotes(10)), '1000 is above 1100 / 1.15 = 956.52';
     UPDATE deals SET buyer_target_unit_price = 1200 WHERE id = fixture.id;

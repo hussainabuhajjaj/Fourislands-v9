@@ -411,6 +411,20 @@
 <section class="card mt-4" id="deal-quotes">
     <div class="card-body">
         <h2 class="h4">Buyer quote versions</h2>
+        @if (in_array($deal->status, ['new', 'needs_review', 'sourcing', 'rfq_sent', 'quotes_received', 'quoted'], true))
+            <form method="POST" action="{{ route('panel.aviation-deals.markup.update', $deal->id) }}" class="form-inline mb-3">
+                @csrf
+                @method('PATCH')
+                <label class="mr-2" for="deal-markup">Markup for this deal (%)</label>
+                <input id="deal-markup" name="percent" type="number" min="15" max="99" step="0.01" class="form-control form-control-sm mr-2"
+                    value="{{ $errors->markup->any() ? old('percent') : $markup }}" placeholder="Standard" aria-describedby="deal-markup-help">
+                <button type="submit" class="btn btn-outline-primary btn-sm">Save markup</button>
+                <small id="deal-markup-help" class="fi-muted ml-2">Leave empty for the standard markup. A quote waiting for your approval is priced again.</small>
+                @if ($errors->markup->any())
+                    <span class="text-danger ml-2" role="alert">{{ $errors->markup->first() }}</span>
+                @endif
+            </form>
+        @endif
         <div class="table-responsive">
             <table class="table fi-rows">
                 <thead><tr><th scope="col">Version</th><th scope="col">Cost</th><th scope="col">Margin</th><th scope="col">Buyer total</th><th scope="col">Status</th><th scope="col">Review</th></tr></thead>
