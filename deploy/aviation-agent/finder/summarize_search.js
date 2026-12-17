@@ -9,6 +9,8 @@ return $input.all().map(item => {
   checks.filter(check => check.search_id === finish.search_id && !check.passed)
     .forEach(check => { dropped[check.reason] = (dropped[check.reason] || 0) + 1; });
   const reasons = Object.entries(dropped).map(([reason, count]) => reason + ' (' + count + ')').join(', ');
-  const summary = (finish.summary || '') + (reasons ? '. Removed after checking the page: ' + reasons : '');
+  const unseen = checks.filter(check => check.search_id === finish.search_id && check.passed && !check.listing_seen).length;
+  const summary = (finish.summary || '') + (unseen ? '. Listing not confirmed, only the email on the company website (' + unseen + ')' : '')
+    + (reasons ? '. Removed after checking the page: ' + reasons : '');
   return {json: {...finish, summary: summary.slice(0, 300) || null}};
 });

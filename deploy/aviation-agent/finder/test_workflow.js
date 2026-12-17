@@ -13,6 +13,8 @@ assert.deepEqual(next('Restore Trigger Input'), ['Claim Supplier Searches']);
 assert.deepEqual(next('Has Search'), ['Find Suppliers'], 'an empty claim never reaches the paid search');
 assert.deepEqual(next('Is Candidate'), ['Fetch Page']);
 assert.deepEqual(next('Is Candidate', 1), ['Summarize Search'], 'finishing runs after every candidate');
+assert.deepEqual(next('Fetch Page'), ['Fetch Website']);
+assert.deepEqual(next('Fetch Website'), ['Check Page']);
 assert.deepEqual(next('Check Page'), ['Page Passed']);
 const fetchPage = workflow.nodes.find(n => n.name === 'Fetch Page').parameters;
 assert.match(fetchPage.headerParameters.parameters.find(h => h.name === 'User-Agent').value, /^Mozilla\/5\.0 /, 'pages see a browser');
@@ -86,14 +88,16 @@ assert.deepEqual(pick([cited]).map(item => item.source_url || item.summary), ['h
 assert.deepEqual(pick([answer([])]),
   [{kind: 'finish', search_id: 7, failure: null, summary: 'The web search suggested 0 suppliers. 0 went on to have their web page checked'}]);
 
-// Only a fetched page that shows the exact part, with the email on it or on its own domain, is kept.
+// Only a fetched page that shows the exact part, with the exact email on it or on the company's home page, is kept.
 const candidate = (email, url) => ({kind: 'candidate', search_id: 7, part_number: '1221235-17', company: 'Co', email, source_url: url});
 const checkAll = rows => new Function('$input', '$', 'URL', read('check_page.js'))(
-  {all: () => rows.map(([, page]) => ({json: page}))},
-  () => ({itemMatching: index => ({json: rows[index][0]})})).map(i => i.json);
+  {all: () => rows.map(([, , website]) => ({json: website || {error: {message: 'timeout'}}}))},
+  node => ({itemMatching: index => ({json: rows[index][node === 'Fetch Page' ? 1 : 0]})})).map(i => i.json);
 const check = rows => checkAll(rows).filter(c => c.passed).map(c => c.email);
 const rows = [
-  [candidate('sales@goodparts.test', 'https://www.goodparts.test/p'), {data: '<td>1221235-17</td><td>CAP SPAR</td>'}],
+  [candidate('sales@goodparts.test', 'https://www.goodparts.test/p'), {data: '<td>1221235-17</td><td>CAP SPAR</td>'}, {data: 'Sales@GoodParts.test'}],
+  // Same domain is not proof: the search invented rfq@airplanepartsdirect.com for a page that lists no email (17 Dec).
+  [candidate('rfq@guessed.test', 'https://guessed.test/parts/1221235-17'), {data: 'P/N 1221235-17 contact us'}, {data: 'no address'}],
   [candidate('sales@broker.test', 'https://market.test/p'), {data: 'P/N 122123517 contact sales@broker.test'}],
   [candidate('sales@other.test', 'https://market.test/p'), {data: 'P/N 1221235-17 in stock'}],
   [candidate('sales@longer.test', 'https://longer.test/p'), {data: 'P/N 1221235-170'}],
@@ -102,8 +106,19 @@ const rows = [
 ];
 assert.deepEqual(check(rows), ['sales@goodparts.test', 'sales@broker.test']);
 const checked = checkAll(rows);
-assert.deepEqual(checked.map(c => c.reason), [null, null, 'email not on the page or its website', 'part number not on the page',
-  'part number not on the page', 'page did not open']);
+assert.deepEqual(checked.map(c => c.reason), [null, 'email not on the page or the company website', null, 'email not on the page or the company website', 'part number not on the page',
+  'part number not on the page', 'page did not open and the company website does not show the email']);
+// A listing that refuses us: the supplier stays, marked unseen, only when its own website shows the exact address.
+const refused = {error: {statusCode: 403, message: '403 - "denied"'}};
+const unseen = checkAll([
+  [candidate('sales@shop.test', 'https://market.test/p'), refused, {data: '<a href="mailto:Sales@Shop.test">Sales</a>.'}],
+  [candidate('sales@shop.test', 'https://market.test/p'), refused, {data: 'mnsales@shop.test or sales@shop.test.au'}],
+  [candidate('sales@shop.test', 'https://market.test/p'), {error: {statusCode: 404, message: '404 - "gone"'}}, {data: 'sales@shop.test'}],
+  [candidate('sales@shop.test', 'https://market.test/p'), {data: 'another part'}, {data: 'sales@shop.test'}],
+]);
+assert.deepEqual(unseen.map(c => [c.passed, c.listing_seen, c.reason]), [[true, false, null],
+  [false, false, 'page did not open and the company website does not show the email'], [false, false, 'page does not exist'],
+  [false, true, 'part number not on the page']]);
 
 // The note says what the web returned, what was skipped and why each page-checked candidate was dropped.
 const summarize = (finishes, checks) => new Function('$input', '$', read('summarize_search.js'))(
@@ -113,11 +128,12 @@ const summarize = (finishes, checks) => new Function('$input', '$', read('summar
 assert.deepEqual(summarize([{kind: 'finish', search_id: 7, failure: null, summary: 'x6'},
   {kind: 'finish', search_id: 8, failure: null, summary: 'The web search suggested 0 suppliers. 0 went on to have their web page checked'}], checked)
   .map(f => f.summary), [
-  'x6. Removed after checking the page: email not on the page or its website (1), part number not on the page (2), page did not open (1)',
+  'x6. Removed after checking the page: email not on the page or the company website (2), part number not on the page (2), page did not open and the company website does not show the email (1)',
   'The web search suggested 0 suppliers. 0 went on to have their web page checked']);
 assert.deepEqual(summarize([{kind: 'finish', search_id: 7, failure: null, summary: 'The web search suggested 0 suppliers. 0 went on to have their web page checked'}], null)
   .map(f => f.summary), ['The web search suggested 0 suppliers. 0 went on to have their web page checked'], 'no page check ran');
 assert.deepEqual(summarize([{kind: 'finish', search_id: 7, failure: 'web search failed: x'}], null),
   [{kind: 'finish', search_id: 7, failure: 'web search failed: x', summary: null}]);
+assert.match(summarize([{kind: 'finish', search_id: 7, failure: null, summary: 'x1'}], unseen)[0].summary, /^x1\. Listing not confirmed, only the email on the company website \(1\)\. Removed/);
 assert.equal(summarize([{kind: 'finish', search_id: 7, failure: null, summary: 'x'.repeat(400)}], []).map(f => f.summary)[0].length, 300);
 console.log('Supplier finder gate, candidate filter and page evidence verified.');

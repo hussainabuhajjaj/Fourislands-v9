@@ -67,16 +67,19 @@ node("Is Candidate", "if", 2.2, {"conditions": {"options": {"typeValidation": "s
 BROWSER_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                    "Chrome/131.0 Safari/537.36", "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
                    "Accept-Language": "en-US,en;q=0.9"}
-node("Fetch Page", "httpRequest", 4.2, {"url": "={{ $json.source_url }}", "sendHeaders": True,
-     "headerParameters": {"parameters": [{"name": k, "value": v} for k, v in BROWSER_HEADERS.items()]},
-     "options": {"timeout": 20000, "response": {"response": {"responseFormat": "text"}}}}, onError="continueRegularOutput")
+# The company's home page is read too: when the listing refuses us, it can still prove the email (check_page.js).
+for name, url in [("Fetch Page", "={{ $json.source_url }}"),
+                  ("Fetch Website", "=https://{{ $('Is Candidate').item.json.email.split('@')[1] }}/")]:
+    node(name, "httpRequest", 4.2, {"url": url, "sendHeaders": True,
+         "headerParameters": {"parameters": [{"name": k, "value": v} for k, v in BROWSER_HEADERS.items()]},
+         "options": {"timeout": 20000, "response": {"response": {"responseFormat": "text"}}}}, onError="continueRegularOutput")
 node("Check Page", "code", 2, {"mode": "runOnceForAllItems", "jsCode": (directory / "check_page.js").read_text()})
 node("Page Passed", "if", 2.2, {"conditions": {"options": {"typeValidation": "strict"}, "combinator": "and", "conditions": [{
     "leftValue": "={{ $json.passed === true }}", "rightValue": "",
     "operator": {"type": "boolean", "operation": "true", "singleValue": True}}]}})
 node("Record Suggestion", "postgres", 2.6, {"operation": "executeQuery",
-     "query": "SELECT aviation.record_supplier_suggestion($1::bigint, $2, $3, $4) AS listing_id",
-     "options": {"queryReplacement": "={{ [$json.search_id, $json.company, $json.email, $json.source_url] }}"}})
+     "query": "SELECT aviation.record_supplier_suggestion($1::bigint, $2, $3, $4, $5::boolean) AS listing_id",
+     "options": {"queryReplacement": "={{ [$json.search_id, $json.company, $json.email, $json.source_url, String($json.listing_seen)] }}"}})
 node("Summarize Search", "code", 2, {"mode": "runOnceForAllItems", "jsCode": (directory / "summarize_search.js").read_text()})
 node("Finish Search", "postgres", 2.6, {"operation": "executeQuery",
      "query": "SELECT aviation.finish_supplier_search($1::bigint, $2, $3) AS status",
@@ -84,7 +87,7 @@ node("Finish Search", "postgres", 2.6, {"operation": "executeQuery",
 
 for start, end in [("Every 10 Minutes", "Claim Supplier Searches"), ("Claim Supplier Searches", "Has Search"), ("Has Search", "Find Suppliers"),
                    ("Find Suppliers", "Pick Candidates"), ("Pick Candidates", "Is Candidate"),
-                   ("Is Candidate", "Fetch Page"), ("Fetch Page", "Check Page"), ("Check Page", "Page Passed"), ("Page Passed", "Record Suggestion"),
+                   ("Is Candidate", "Fetch Page"), ("Fetch Page", "Fetch Website"), ("Fetch Website", "Check Page"), ("Check Page", "Page Passed"), ("Page Passed", "Record Suggestion"),
                    ("Summarize Search", "Finish Search")]:
     connect(start, end)
 connect("Is Candidate", "Summarize Search", output=1)

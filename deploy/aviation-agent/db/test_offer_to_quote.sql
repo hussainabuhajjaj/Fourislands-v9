@@ -47,7 +47,7 @@ BEGIN
     ASSERT (SELECT count(*) FROM audit_log WHERE deal_id = fixture.id AND action = 'supplier_no_answer'
             AND output->>'note' LIKE '%no answer from supplier@example.test after 2 reminder(s)') = 1, 'no answer is recorded';
     ASSERT aviation.record_unanswered_rfqs() = 0, 'recorded once';
-    ASSERT (SELECT b.next_step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id) LIKE 'You: no supplier answered%';
+    ASSERT (SELECT b.next_step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id) LIKE 'Agent: no supplier left to wait for; searching for others on%', '064';
     DELETE FROM audit_log WHERE deal_id = fixture.id AND action = 'supplier_no_answer';
     -- An RFQ sent by hand: its Gmail message is only in the audit log (059), and it is chased all the same.
     UPDATE approvals SET gmail_message_id = NULL WHERE gmail_draft_id = 'rfq-draft-1';
