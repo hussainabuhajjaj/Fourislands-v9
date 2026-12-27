@@ -20,6 +20,7 @@ binaries on the PATH and an OS user allowed to start PostgreSQL.
 bash deploy/aviation-agent/db/test-isolated.sh
 node deploy/aviation-agent/intake/test_prepare.js
 node deploy/aviation-agent/sourcing/test_workflow.js
+node deploy/aviation-agent/feed/test_workflow.js
 node deploy/aviation-agent/quote/test_dashboard_draft.js
 test_cache=$(mktemp -d)
 APP_CONFIG_CACHE="$test_cache/config.php" APP_ROUTES_CACHE="$test_cache/routes.php" vendor/bin/phpunit
