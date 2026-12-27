@@ -432,7 +432,7 @@ final class AviationDealController extends Controller
             [$deal, $quote, 'admin:'.$request->user('admin')->getAuthIdentifier()],
         );
         if ($result?->id === null) {
-            return back()->withErrors(['quote' => 'This version is unavailable, or its offer or pricing rule is no longer eligible.'], 'pricing');
+            return back()->withErrors(['quote' => 'This version cannot be approved: its supplier offer expired, changed, or is in a condition the buyer has not accepted. See the flags under Supplier offers.'], 'pricing');
         }
 
         return redirect()->route('panel.aviation-deals.show', $deal)

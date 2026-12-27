@@ -10,6 +10,8 @@ DECLARE
     asked record;
     step text;
     offer bigint;
+    rule bigint;
+    quote bigint;
     reply jsonb := '{"aircraft":null,"target_price":null,"currency":null,"price_basis":null}';
 BEGIN
     SELECT * INTO STRICT fixture FROM deals WHERE source = 'fixture' AND source_request_id = 'request-001';
@@ -88,6 +90,35 @@ BEGIN
     ASSERT aviation.quote_margin_input(fixture.id, offer, 'USD', 2)->>'condition' = 'OH';
     UPDATE supplier_quotes SET condition = 'SV' WHERE id = offer;
     ASSERT aviation.quote_margin_input(fixture.id, offer, 'USD', 2) IS NULL, 'a condition the buyer did not accept is never priced';
+
+    -- 069: the supplier corrects the condition after the buyer quote was drafted (deal 16).
+    UPDATE supplier_quotes SET condition = 'NE' WHERE id = offer;
+    INSERT INTO margin_rules (currency, margin_rate, approved) VALUES ('USD', 0.3, true) RETURNING id INTO rule;
+    INSERT INTO customer_quotes (deal_id, version, request_key, supplier_quote_id, cost, margin, price, currency, margin_rule_id)
+    SELECT fixture.id, coalesce(max(version), 0) + 1, 'cond-quote', offer, 28000, 8400, 36400, 'USD', rule
+    FROM customer_quotes WHERE deal_id = fixture.id RETURNING id INTO quote;
+    SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
+    ASSERT step LIKE 'You: approve buyer quote V%', step;
+    ASSERT NOT EXISTS (SELECT FROM aviation.claim_buyer_condition_questions(10)), 'nothing to ask while the offer fits';
+    UPDATE supplier_quotes SET condition = 'SV', review_reasons = '{condition_not_accepted}', confidence = 0 WHERE id = offer;
+    ASSERT aviation.approve_panel_buyer_quote(fixture.id, quote, 'admin:1') IS NULL;
+    SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
+    ASSERT step LIKE 'You: buyer quote V% no longer matches its supplier offer%', step;
+    SELECT * INTO STRICT asked FROM aviation.claim_buyer_condition_questions(10);
+    ASSERT asked.body LIKE '%in this condition: serviceable (SV).%', asked.body;
+    ASSERT aviation.record_buyer_condition_question(asked.question_id, 'cond-draft-3', 't-ask') IS NOT NULL;
+    SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
+    ASSERT step LIKE 'Buyer: answer whether condition SV is acceptable%', step;
+    INSERT INTO email_messages VALUES ('cond-yes-2', 't-ask', 'buyer_mail', fixture.id, true);
+    PERFORM aviation.claim_buyer_context(10);
+    BEGIN
+        PERFORM aviation.record_buyer_context('cond-yes-2', reply || '{"condition_answer":"no","conditions":[]}', NULL);
+        ASSERT aviation.next_supplier_search(fixture.id, 3) IS NOT NULL, 'refused after a quote draft: search again';
+        RAISE EXCEPTION USING ERRCODE = 'P0099';
+    EXCEPTION WHEN SQLSTATE 'P0099' THEN NULL;
+    END;
+    PERFORM aviation.record_buyer_context('cond-yes-2', reply || '{"condition_answer":"yes","conditions":["SV"]}', NULL);
+    ASSERT aviation.approve_panel_buyer_quote(fixture.id, quote, 'admin:1') = quote, 'accepted: the same quote can be approved';
 END
 $$;
 
