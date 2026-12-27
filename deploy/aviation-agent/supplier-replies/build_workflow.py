@@ -163,6 +163,24 @@ issue = ["Every 5 Minutes (Approved Quotes)", "Claim Approved Quotes", "Issue Bu
 for start, end in zip(issue, issue[1:]):
     connect(start, end)
 
+# Orders (072): a matching buyer PO becomes an invoice, then the supplier order goes out within the operator's limit.
+node("Every 5 Minutes (Orders)", "scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}})
+node("Claim Order Steps", "postgres", 2.6, {"operation": "executeQuery", "query": "SELECT * FROM aviation.claim_order_steps(5)"})
+node("Run Order Step", "httpRequest", 4.2, {
+    "method": "POST", "url": "={{ 'https://fourislands.net/api/aviation/' + ($json.step === 'issue' ? 'supplier-purchases/' : 'purchase-orders/') + Number($json.id) + '/' + $json.step }}",
+    **LARAVEL}, onError="continueRegularOutput")
+node("Require Order Email", "code", 2, {"jsCode": "return $input.all().filter(item => item.json.gmail?.message?.raw);"})
+node("Create Order Draft", "httpRequest", 4.2, {
+    "method": "POST", "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+    "authentication": "predefinedCredentialType", "nodeCredentialType": "gmailOAuth2",
+    "sendBody": True, "specifyBody": "json", "jsonBody": "={{ JSON.stringify($json.gmail) }}"})
+node("Record Order Draft", "postgres", 2.6, {"operation": "executeQuery",
+     "query": "SELECT aviation.record_supplier_order_draft($1::bigint, $2) AS approval_id",
+     "options": {"queryReplacement": "={{ [$('Require Order Email').item.json.supplier_purchase_id, $json.id] }}"}})
+orders = ["Every 5 Minutes (Orders)", "Claim Order Steps", "Run Order Step", "Require Order Email", "Create Order Draft", "Record Order Draft"]
+for start, end in zip(orders, orders[1:]):
+    connect(start, end)
+
 workflow = {"name": "Aviation Supplier Reply Reader", "active": False, "nodes": nodes, "connections": connections,
             "settings": {"executionOrder": "v1", "saveDataErrorExecution": "all",
                          "saveDataSuccessExecution": "none", "saveManualExecutions": False}}
@@ -171,4 +189,5 @@ add_gate(workflow, "Every 5 Minutes (Follow-ups)", ["draft", "send"], prefix="Fo
 add_gate(workflow, "Every Hour (Chases)", ["draft", "send"], prefix="Chases ")
 add_gate(workflow, "Every 15 Minutes (Buyer Quotes)", ["draft", "send"], prefix="Buyer Quotes ")
 add_gate(workflow, "Every 5 Minutes (Approved Quotes)", ["draft", "send"], prefix="Approved Quotes ")
+add_gate(workflow, "Every 5 Minutes (Orders)", ["send"], prefix="Orders ")
 print(json.dumps(workflow, indent=2))

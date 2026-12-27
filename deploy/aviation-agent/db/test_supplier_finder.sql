@@ -84,7 +84,7 @@ BEGIN
     ASSERT EXISTS (SELECT FROM audit_log WHERE action = 'supplier_search_needs_review' AND output->>'note' = 'web search failed');
     ASSERT (SELECT status FROM aviation.panel_supplier_search(fixture.id)) = 'failed';
 
-    -- 064. A manual search no longer ends automatic sourcing: 3 days after the last one the agent searches again, twice at most.
+    -- 064. A manual search no longer ends automatic sourcing: 3 days after the last one the agent searches again, five times at most (071).
     UPDATE rfqs SET status = 'no_bid', sent_at = now() - interval '9 days' WHERE deal_id = fixture.id;
     ASSERT (SELECT next_step FROM aviation.panel_agent_board() WHERE id = fixture.id) LIKE 'Agent: no supplier left to wait for%',
         'an empty search is not a flagged message';
@@ -94,7 +94,10 @@ BEGIN
     ASSERT found_search.deal_id = fixture.id AND found_search.search_id > manual, 'searched again';
     ASSERT (SELECT next_step FROM aviation.panel_agent_board() WHERE id = fixture.id) = 'Agent: searching for suppliers';
     UPDATE supplier_searches SET status = 'done', finished_at = now() - interval '4 days' WHERE id = found_search.search_id;
-    ASSERT aviation.next_supplier_search(fixture.id, 3) IS NULL, 'at most 2 agent searches';
+    INSERT INTO supplier_searches (deal_id, requested_by, status, finished_at)
+    SELECT fixture.id, 'agent:supplier_finder', 'done', now() - interval '4 days' FROM generate_series(1, 5 - (SELECT count(*)::integer
+        FROM supplier_searches WHERE deal_id = fixture.id AND requested_by = 'agent:supplier_finder'));
+    ASSERT aviation.next_supplier_search(fixture.id, 3) IS NULL, 'at most 5 agent searches';
     ASSERT (SELECT next_step FROM aviation.panel_agent_board() WHERE id = fixture.id) LIKE 'You: no supplier left to wait for%';
 
     -- A deal with no supplier at all is searched again only after a search that found nobody.

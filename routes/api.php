@@ -32,6 +32,9 @@ Route::post('/aviation/purchase-orders/{purchaseOrder}/convert', AviationPurchas
 Route::post('/aviation/supplier-purchases/{supplierPurchase}/export', AviationSupplierPurchaseController::class)
     ->whereNumber('supplierPurchase')->middleware([AuthenticateAviationQuote::class, RequireAviationAgentDraftMode::class, 'throttle:30,1']);
 
+Route::post('/aviation/supplier-purchases/{supplierPurchase}/issue', [AviationSupplierPurchaseController::class, 'issue'])
+    ->whereNumber('supplierPurchase')->middleware([AuthenticateAviationQuote::class, RequireAviationAgentDraftMode::class, 'throttle:30,1']);
+
 Route::post('/aviation/supplier-rfqs/{supplierRfq}/export', AviationSupplierRfqController::class)
     ->whereNumber('supplierRfq')->middleware([AuthenticateAviationQuote::class, RequireAviationAgentDraftMode::class, 'throttle:30,1']);
 

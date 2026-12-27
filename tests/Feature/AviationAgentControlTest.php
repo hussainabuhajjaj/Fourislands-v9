@@ -66,12 +66,14 @@ class AviationAgentControlTest extends TestCase
             'SELECT aviation.set_agent_send_policy(CAST(? AS text[]), CAST(? AS text[]), ?) AS ok',
             ['{intake_acknowledgement,supplier_rfq,supplier_chase,buyer_condition_question}', '{@example.com,me@fourislands.net}', 'admin:7']
         )->once()->andReturn((object) ['ok' => true]);
+        $db->shouldReceive('selectOne')->with('SELECT aviation.set_agent_limits(CAST(? AS numeric), CAST(? AS numeric), ?) AS ok',
+            ['10000', null, 'admin:7'])->once()->andReturn((object) ['ok' => true]);
 
         $this->actingAs($this->admin(), 'admin')->withoutMiddleware(PermissionMiddleware::class)
             ->patch('/panel/aviation-deals/agent-control', [
                 'mode' => 'send', 'reviewer_email' => 'reviewer@example.test',
                 'auto_send_types' => ['intake_acknowledgement', 'supplier_rfq', 'supplier_chase', 'buyer_condition_question'],
-                'recipient_allowlist' => "@Example.com\nme@fourislands.net",
+                'recipient_allowlist' => "@Example.com\nme@fourislands.net", 'quote_limit' => '10000', 'order_limit' => '',
             ])->assertRedirect('/panel/aviation-deals')->assertSessionHas('agents_saved', 'Agents are now send.');
     }
 
@@ -101,6 +103,8 @@ class AviationAgentControlTest extends TestCase
             ->assertSessionHasErrorsIn('agents', 'auto_send_types.0');
         $panel->patch('/panel/aviation-deals/agent-control', ['mode' => 'send', 'recipient_allowlist' => 'everyone'])
             ->assertSessionHasErrorsIn('agents', 'recipient_allowlist');
+        $panel->patch('/panel/aviation-deals/agent-control', ['mode' => 'send', 'quote_limit' => '-5'])
+            ->assertSessionHasErrorsIn('agents', 'quote_limit');
     }
 
     public function test_agent_api_runs_in_send_mode(): void

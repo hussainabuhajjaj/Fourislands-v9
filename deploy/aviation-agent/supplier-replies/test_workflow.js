@@ -12,7 +12,7 @@ assert.deepEqual(['paused', 'shadow', 'draft', 'send'].map(mode => allowed({mode
 assert.deepEqual(next('Restore Trigger Input'), ['Claim Supplier Replies']);
 assert.deepEqual(next('Check Reply'), ['Record Reply']);
 assert.deepEqual(workflow.nodes.filter(n => /drafts|\/send|modify/.test(n.parameters.url ?? '')).map(n => n.name),
-  ['Create Follow-up Draft', 'Create Chase Draft', 'Create Quote Draft'], 'only drafts, never sends');
+  ['Create Follow-up Draft', 'Create Chase Draft', 'Create Quote Draft', 'Create Order Draft'], 'only drafts, never sends');
 assert.deepEqual(next('Approved Quotes Restore Trigger Input'), ['Claim Approved Quotes']);
 assert.deepEqual(next('Issue Buyer Quote'), ['Require New Quote Email']);
 assert.deepEqual(next('Chases Restore Trigger Input'), ['Claim Chases']);
@@ -143,4 +143,12 @@ assert.deepEqual(recordQuote({id: 7}, claimQuote), ['2', 7, null]);
 assert.deepEqual(recordQuote({error: {message: 'The selected quote requires review.'}}, claimQuote),
   ['2', null, 'The selected quote requires review.']);
 
+// Orders (072): only in send mode; the step decides the Laravel route, and only an email becomes a draft.
+assert.deepEqual(next('Orders Restore Trigger Input'), ['Claim Order Steps']);
+const ordersAllowed = new Function('$json', 'return ' + workflow.nodes.find(n => n.name === 'Orders Agents Allowed')
+  .parameters.conditions.conditions[0].leftValue.slice(3, -2));
+assert.deepEqual(['paused', 'shadow', 'draft', 'send'].map(mode => ordersAllowed({mode})), [false, false, false, true]);
+const orderUrl = new Function('$json', 'return ' + workflow.nodes.find(n => n.name === 'Run Order Step').parameters.url.slice(3, -2));
+assert.equal(orderUrl({step: 'issue', id: '5'}), 'https://fourislands.net/api/aviation/supplier-purchases/5/issue');
+assert.equal(orderUrl({step: 'convert', id: '6'}), 'https://fourislands.net/api/aviation/purchase-orders/6/convert');
 console.log('Supplier reply reader gate, quoted-text cut and checks verified.');

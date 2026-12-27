@@ -376,6 +376,15 @@ final class InvoiceNinjaQuotes
         return $this->pdf("/api/v1/rfqs/{$externalId}/download");
     }
 
+    public function downloadSupplierPurchasePdf(string $externalId): string
+    {
+        if (! $this->validId($externalId)) {
+            throw new InvalidArgumentException('Invalid Invoice Ninja purchase order reference.');
+        }
+
+        return $this->pdf("/api/v1/purchase_orders/{$externalId}/download");
+    }
+
     private function pdf(string $path): string
     {
         $response = $this->request()->accept('application/pdf')
@@ -418,6 +427,29 @@ final class InvoiceNinjaQuotes
             ->text('Thank you for your inquiry'.($partNumber ? " for part number {$partNumber}" : '').'. Please find our quotation attached.'
                 .($partNumber ? ' To order, please reply with your purchase order.' : '').($signature ? "\n\n".$signature : ''))
             ->attach($pdf, "{$quoteNumber}.pdf", 'application/pdf');
+
+        return ['message' => ['raw' => rtrim(strtr(base64_encode($message->toString()), '+/', '-_'), '=')]];
+    }
+
+    // The subject carries "RFQ n - part", which links the supplier's answer to the deal.
+    public function supplierOrderDraft(string $sender, object $order, string $pdf, ?string $signature = null): array
+    {
+        if (! filter_var($sender, FILTER_VALIDATE_EMAIL) || ! filter_var($order->supplier_email, FILTER_VALIDATE_EMAIL)
+            || ! $this->validId($order->number) || ! $this->validPdf($pdf)) {
+            throw new InvalidArgumentException('Invalid Gmail supplier order input.');
+        }
+
+        $message = (new Email)
+            ->from($sender)
+            ->to($order->supplier_email)
+            ->subject("Purchase order {$order->number}, RFQ {$order->rfq_id} - {$order->part_number}")
+            ->text("Hello,\n\nPlease find attached our purchase order {$order->number} for part number {$order->part_number}, "
+                ."quantity {$order->quantity}, condition {$order->condition}, at {$order->currency} {$order->unit_cost} each, as you quoted."
+                .($order->certificates ? "\nCertificates as quoted: {$order->certificates}." : '')
+                ."\n\nPlease confirm the order and the ship date, and send us your invoice and copies of the certificates. "
+                .'We will send the shipping address separately; please do not ship before you have it.'
+                .($signature ? "\n\n".$signature : ''))
+            ->attach($pdf, "{$order->number}.pdf", 'application/pdf');
 
         return ['message' => ['raw' => rtrim(strtr(base64_encode($message->toString()), '+/', '-_'), '=')]];
     }

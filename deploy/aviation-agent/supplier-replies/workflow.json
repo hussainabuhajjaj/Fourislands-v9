@@ -63,7 +63,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// The supplier's own new text, sender and thread: our quoted RFQ below the reply must not be read as their offer.\nconst claim = $('Claim Supplier Replies').item.json;\nconst decode = data => Buffer.from(data, 'base64url').toString('utf8');\nconst body = (part, type) => part?.mimeType === type && part.body?.data\n  ? decode(part.body.data)\n  : (part?.parts ?? []).map(child => body(child, type)).filter(Boolean).join('\\n');\n// Some suppliers (Outlook with a logo) send HTML only: keep the line breaks, drop the tags.\nconst htmlText = html => html.replace(/<(style|script|head)\\b[\\s\\S]*?<\\/\\1>/gi, '')\n  .replace(/<br\\s*\\/?>|<\\/(p|div|tr|li|h[1-6])>/gi, '\\n').replace(/<[^>]*>/g, '')\n  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '\"').replace(/&#39;/g, \"'\")\n  .replace(/&amp;/g, '&').replace(/[ \\t]+$/gm, '').replace(/\\n{3,}/g, '\\n\\n');\nconst full = $json.payload ? body($json.payload, 'text/plain') || htmlText(body($json.payload, 'text/html')) : '';\nconst cut = full.search(/^(On .+wrote:|-{2,} ?Original Message|From: .+|El .+escribi\u00f3:)\\s*$/im);\nconst text = (cut >= 0 ? full.slice(0, cut) : full).split('\\n').filter(line => !line.startsWith('>')).join('\\n').trim().slice(0, 6000);\nconst from = ($json.payload?.headers ?? []).find(h => h.name?.toLowerCase() === 'from')?.value ?? '';\nconst sender = (from.match(/<([^<>\\s]+@[^<>\\s]+)>/)?.[1] ?? from).trim().toLowerCase();\nreturn {json: {gmail_id: claim.gmail_id, thread_id: $json.threadId ?? null, sender, text,\n  failure: !$json.payload ? 'gmail message unavailable' : !text ? 'empty reply' : null}};\n"
+        "jsCode": "// The supplier's own new text, sender and thread: our quoted RFQ below the reply must not be read as their offer.\nconst claim = $('Claim Supplier Replies').item.json;\nconst decode = data => Buffer.from(data, 'base64url').toString('utf8');\nconst body = (part, type) => part?.mimeType === type && part.body?.data\n  ? decode(part.body.data)\n  : (part?.parts ?? []).map(child => body(child, type)).filter(Boolean).join('\\n');\n// Some suppliers (Outlook with a logo) send HTML only: keep the line breaks, drop the tags.\nconst htmlText = html => html.replace(/<(style|script|head)\\b[\\s\\S]*?<\\/\\1>/gi, '')\n  .replace(/<br\\s*\\/?>|<\\/(p|div|tr|li|h[1-6])>/gi, '\\n').replace(/<[^>]*>/g, '')\n  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '\"').replace(/&#39;/g, \"'\")\n  .replace(/&amp;/g, '&').replace(/[ \\t]+$/gm, '').replace(/\\n{3,}/g, '\\n\\n');\nconst full = $json.payload ? body($json.payload, 'text/plain') || htmlText(body($json.payload, 'text/html')) : '';\nconst cut = full.search(/^(On .+wrote:|-{2,} ?Original Message|From: .+|El .+escribi\u00f3:)\\s*$/im);\nconst text = (cut >= 0 ? full.slice(0, cut) : full).split('\\n').filter(line => !line.startsWith('>')).join('\\n').trim().slice(0, 6000);\nconst from = ($json.payload?.headers ?? []).find(h => h.name?.toLowerCase() === 'from')?.value ?? '';\nconst sender = (from.match(/<([^<>\\s]+@[^<>\\s]+)>/)?.[1] ?? from).trim().toLowerCase();\n// For buyer orders (072): the attached PDF most likely to be the order, and whether Gmail verified the sender's domain.\nconst files = part => [...(part?.body?.attachmentId && (part.mimeType === 'application/pdf' || /\\.pdf$/i.test(part.filename ?? '')) ? [part] : []),\n  ...(part?.parts ?? []).flatMap(files)];\nconst pdfs = files($json.payload), pdf = pdfs.find(p => /order|\\bPO\\b|PO[-_ ]?\\d/i.test(p.filename ?? '')) ?? pdfs[0];\nconst checked = ($json.payload?.headers ?? []).find(h => h.name?.toLowerCase() === 'authentication-results')?.value ?? '';\nreturn {json: {gmail_id: claim.gmail_id, thread_id: $json.threadId ?? null, sender, text,\n  attachment_id: pdf?.body.attachmentId ?? null, authenticated: /^mx\\.google\\.com;/i.test(checked.trim()) && /\\bdmarc=pass\\b/i.test(checked),\n  failure: !$json.payload ? 'gmail message unavailable' : !text ? 'empty reply' : null}};\n"
       }
     },
     {
@@ -514,6 +514,113 @@
       }
     },
     {
+      "name": "Every 5 Minutes (Orders)",
+      "id": "every-5-minutes-(orders)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        6380,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Claim Order Steps",
+      "id": "claim-order-steps",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        6600,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM aviation.claim_order_steps(5)"
+      }
+    },
+    {
+      "name": "Run Order Step",
+      "id": "run-order-step",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6820,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://fourislands.net/api/aviation/' + ($json.step === 'issue' ? 'supplier-purchases/' : 'purchase-orders/') + Number($json.id) + '/' + $json.step }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Require Order Email",
+      "id": "require-order-email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7040,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(item => item.json.gmail?.message?.raw);"
+      }
+    },
+    {
+      "name": "Create Order Draft",
+      "id": "create-order-draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        7260,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.gmail) }}"
+      }
+    },
+    {
+      "name": "Record Order Draft",
+      "id": "record-order-draft",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        7480,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.record_supplier_order_draft($1::bigint, $2) AS approval_id",
+        "options": {
+          "queryReplacement": "={{ [$('Require Order Email').item.json.supplier_purchase_id, $json.id] }}"
+        }
+      }
+    },
+    {
       "name": "Read Agent Control",
       "id": "read-agent-control",
       "type": "n8n-nodes-base.postgres",
@@ -802,6 +909,64 @@
         "mode": "runOnceForAllItems",
         "jsCode": "return $(\"Every 5 Minutes (Approved Quotes)\").all();"
       }
+    },
+    {
+      "name": "Orders Read Agent Control",
+      "id": "orders-read-agent-control",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        6380,
+        160
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT mode, reviewer_email FROM aviation.agent_control()"
+      }
+    },
+    {
+      "name": "Orders Agents Allowed",
+      "id": "orders-agents-allowed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6630,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ [\"send\"].includes($json.mode) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Orders Restore Trigger Input",
+      "id": "orders-restore-trigger-input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6880,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $(\"Every 5 Minutes (Orders)\").all();"
+      }
     }
   ],
   "connections": {
@@ -1069,6 +1234,61 @@
         ]
       ]
     },
+    "Every 5 Minutes (Orders)": {
+      "main": [
+        [
+          {
+            "node": "Orders Read Agent Control",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Order Steps": {
+      "main": [
+        [
+          {
+            "node": "Run Order Step",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Order Step": {
+      "main": [
+        [
+          {
+            "node": "Require Order Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Require Order Email": {
+      "main": [
+        [
+          {
+            "node": "Create Order Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Order Draft": {
+      "main": [
+        [
+          {
+            "node": "Record Order Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Read Agent Control": {
       "main": [
         [
@@ -1228,6 +1448,39 @@
         [
           {
             "node": "Claim Approved Quotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Orders Read Agent Control": {
+      "main": [
+        [
+          {
+            "node": "Orders Agents Allowed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Orders Agents Allowed": {
+      "main": [
+        [
+          {
+            "node": "Orders Restore Trigger Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Orders Restore Trigger Input": {
+      "main": [
+        [
+          {
+            "node": "Claim Order Steps",
             "type": "main",
             "index": 0
           }

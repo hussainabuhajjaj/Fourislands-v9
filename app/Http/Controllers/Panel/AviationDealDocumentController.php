@@ -6,6 +6,7 @@ use App\Http\Controllers\AviationPurchaseOrderController;
 use App\Http\Controllers\AviationQuoteExportController;
 use App\Http\Controllers\AviationSupplierPurchaseController;
 use App\Services\Aviation\InvoiceNinjaQuotes;
+use App\Services\Aviation\SupplierPurchaseVendor;
 use Brick\Math\BigDecimal;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -139,7 +140,8 @@ final class AviationDealDocumentController
     }
 
     public function supplierPo(
-        Request $request, int $deal, int $purchase, InvoiceNinjaQuotes $ninja, AviationSupplierPurchaseController $export
+        Request $request, int $deal, int $purchase, InvoiceNinjaQuotes $ninja, AviationSupplierPurchaseController $export,
+        SupplierPurchaseVendor $vendors
     ): RedirectResponse {
         $data = $request->validateWithBag('pricing', [
             'vendor_id' => ['nullable', 'regex:/\A[A-Za-z0-9_-]{1,128}\z/'],
@@ -153,18 +155,7 @@ final class AviationDealDocumentController
 
         if ($order->purchase_order_id === null) {
             try {
-                $currency = $ninja->currencyId($order->currency);
-                $vendor = $data['vendor_id'] ?? $order->vendor_id;
-                if ($vendor === null) {
-                    $vendor = $db->transaction(function () use ($db, $order, $ninja, $currency) {
-                        $db->selectOne('SELECT pg_advisory_xact_lock(hashtextextended(?, 70291))', [$order->supplier_email]);
-
-                        return $ninja->getOrRegisterSupplierVendor($order->supplier_name, $order->supplier_email, $currency);
-                    });
-                } else {
-                    $ninja->useCurrencyForRegisteredVendor($vendor, $currency);
-                }
-                $ninja->verifySupplierVendor($vendor, $order->supplier_email, $currency);
+                [$vendor, $currency] = $vendors->resolve($order, $ninja, $data['vendor_id'] ?? null);
             } catch (InvalidArgumentException|RuntimeException) {
                 return $this->problem('Verify the Invoice Ninja vendor email, active status, and supplier currency.');
             }

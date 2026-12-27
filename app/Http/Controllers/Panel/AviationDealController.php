@@ -44,7 +44,9 @@ final class AviationDealController extends Controller
         $deals = $db->select('SELECT * FROM aviation.panel_deals(NULL::bigint)');
         $control = $db->selectOne('SELECT * FROM aviation.agent_control()');
 
-        return view('panel.aviation-deals.index', compact('deals', 'control'));
+        $limits = $db->selectOne('SELECT * FROM aviation.agent_limits()');
+
+        return view('panel.aviation-deals.index', compact('deals', 'control', 'limits'));
     }
 
     public function board(): View
@@ -101,8 +103,10 @@ final class AviationDealController extends Controller
             'mode' => 'required|in:paused,shadow,draft,send',
             'reviewer_email' => 'nullable|email:rfc|max:254',
             'auto_send_types' => 'array',
-            'auto_send_types.*' => 'in:intake_acknowledgement,supplier_rfq,supplier_follow_up,supplier_chase,buyer_condition_question',
+            'auto_send_types.*' => 'in:intake_acknowledgement,supplier_rfq,supplier_follow_up,supplier_chase,buyer_condition_question,buyer_quote_reminder',
             'recipient_allowlist' => ['nullable', 'string', 'max:2000'],
+            'quote_limit' => 'nullable|numeric|decimal:0,2|gt:0|max:9999999',
+            'order_limit' => 'nullable|numeric|decimal:0,2|gt:0|max:9999999',
         ]);
         // One entry per line or comma: a full address or @domain.
         $allowlist = preg_split('/[\s,]+/', strtolower($data['recipient_allowlist'] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
@@ -117,7 +121,9 @@ final class AviationDealController extends Controller
                 $policy = $db->selectOne('SELECT aviation.set_agent_send_policy(CAST(? AS text[]), CAST(? AS text[]), ?) AS ok', [
                     '{'.implode(',', $data['auto_send_types'] ?? []).'}', '{'.implode(',', $allowlist).'}', $actor,
                 ])?->ok;
-                if ($mode === null || ! $policy) {
+                $limits = $db->selectOne('SELECT aviation.set_agent_limits(CAST(? AS numeric), CAST(? AS numeric), ?) AS ok',
+                    [$data['quote_limit'] ?? null, $data['order_limit'] ?? null, $actor])?->ok;
+                if ($mode === null || ! $policy || ! $limits) {
                     throw new InvalidArgumentException('Agent control rejected.');
                 }
 

@@ -14,5 +14,11 @@ const cut = full.search(/^(On .+wrote:|-{2,} ?Original Message|From: .+|El .+esc
 const text = (cut >= 0 ? full.slice(0, cut) : full).split('\n').filter(line => !line.startsWith('>')).join('\n').trim().slice(0, 6000);
 const from = ($json.payload?.headers ?? []).find(h => h.name?.toLowerCase() === 'from')?.value ?? '';
 const sender = (from.match(/<([^<>\s]+@[^<>\s]+)>/)?.[1] ?? from).trim().toLowerCase();
+// For buyer orders (072): the attached PDF most likely to be the order, and whether Gmail verified the sender's domain.
+const files = part => [...(part?.body?.attachmentId && (part.mimeType === 'application/pdf' || /\.pdf$/i.test(part.filename ?? '')) ? [part] : []),
+  ...(part?.parts ?? []).flatMap(files)];
+const pdfs = files($json.payload), pdf = pdfs.find(p => /order|\bPO\b|PO[-_ ]?\d/i.test(p.filename ?? '')) ?? pdfs[0];
+const checked = ($json.payload?.headers ?? []).find(h => h.name?.toLowerCase() === 'authentication-results')?.value ?? '';
 return {json: {gmail_id: claim.gmail_id, thread_id: $json.threadId ?? null, sender, text,
+  attachment_id: pdf?.body.attachmentId ?? null, authenticated: /^mx\.google\.com;/i.test(checked.trim()) && /\bdmarc=pass\b/i.test(checked),
   failure: !$json.payload ? 'gmail message unavailable' : !text ? 'empty reply' : null}};
