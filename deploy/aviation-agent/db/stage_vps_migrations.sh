@@ -220,6 +220,18 @@ case "$phase" in
         prerequisite=064_search_again.sql
         migrations=(065_unseen_listing.sql)
         ;;
+    offer-without-validity)
+        prerequisite=065_unseen_listing.sql
+        migrations=(066_offer_without_validity.sql)
+        ;;
+    pricing-owner-rights)
+        prerequisite=066_offer_without_validity.sql
+        migrations=(067_pricing_input_owner_rights.sql)
+        ;;
+    ask-buyer-condition)
+        prerequisite=067_pricing_input_owner_rights.sql
+        migrations=(068_ask_buyer_about_condition.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

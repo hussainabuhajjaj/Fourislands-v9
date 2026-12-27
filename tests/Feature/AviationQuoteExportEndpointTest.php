@@ -27,7 +27,7 @@ class AviationQuoteExportEndpointTest extends TestCase
         ]);
         $row = [
             'quote_number' => 'FI-8-V2', 'buyer_email' => 'buyer@example.test',
-            'part_number' => 'TEST-123', 'quantity' => 2, 'price' => '327.82',
+            'part_number' => 'TEST-123', 'quantity' => 2, 'condition' => 'OH', 'price' => '327.82',
             'client_id' => 'fixtureClient', 'currency_id' => '1',
             'invoice_ninja_quote_id' => null, 'gmail_draft_id' => null,
         ];
@@ -72,7 +72,9 @@ class AviationQuoteExportEndpointTest extends TestCase
         $this->withToken('fixture-token')->postJson($export)->assertOk()
             ->assertExactJson(['quote_id' => 9, 'gmail_draft_id' => 'r-fixture']);
         Http::assertSentCount(6);
-        $this->assertCount(1, Http::recorded(fn ($request) => $request->url() === $origin.'/api/v1/quotes'));
+        $created = Http::recorded(fn ($request) => $request->url() === $origin.'/api/v1/quotes');
+        $this->assertCount(1, $created);
+        $this->assertSame('Supply 2 unit(s) of TEST-123 in OH condition.', $created->first()[0]->data()['line_items'][0]['notes']);
     }
 
     public function test_marks_the_emailed_quote_sent_in_invoice_ninja_without_an_invoice_ninja_email(): void

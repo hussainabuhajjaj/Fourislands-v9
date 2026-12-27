@@ -17,5 +17,12 @@ BEGIN
         'only the operator retries a failed send';
 END
 $$;
+-- 067: the website's role prices offers without any table rights of its own.
+CREATE ROLE aviation_quote NOLOGIN;
+GRANT USAGE ON SCHEMA aviation TO aviation_quote;
+GRANT EXECUTE ON FUNCTION aviation.quote_margin_input(bigint, bigint, text, integer, bigint) TO aviation_quote;
+SET ROLE aviation_quote;
+DO $$ BEGIN ASSERT aviation.quote_margin_input(0, 0, 'USD', 2) IS NULL; END $$;
+RESET ROLE;
 ROLLBACK;
 \echo 'Agent role grants verified.'

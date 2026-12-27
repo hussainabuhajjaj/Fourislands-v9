@@ -11,7 +11,8 @@ const allowed = new Function('$json', 'return ' + workflow.nodes.find(n => n.nam
 assert.deepEqual(['paused', 'shadow', 'draft', 'send'].map(mode => allowed({mode})), [false, false, true, true]);
 assert.deepEqual(next('Restore Trigger Input'), ['Claim Buyer Replies']);
 assert.deepEqual(next('Check Offer'), ['Record Reply']);
-assert.ok(workflow.nodes.every(n => !/drafts|\/send|modify/.test(n.parameters.url ?? '')), 'reads mail only');
+assert.deepEqual(workflow.nodes.filter(n => /drafts|\/send|modify/.test(n.parameters.url ?? '')).map(n => n.name),
+  ['Create Question Draft'], 'only drafts, never sends');
 // n8n ends an expression at the first "}}": the request body may hold only its own opening and closing pair.
 const extract = workflow.nodes.find(n => n.name === 'Extract Offer').parameters.jsonBody;
 assert.equal(extract.split('}}').length, 2, 'no "}}" inside the request expression');
@@ -53,16 +54,52 @@ assert.equal(contextBody.split('}}').length, 2);
 assert.ok(workflow.nodes.find(n => n.name === 'Prepare Context Text').parameters.jsCode.includes("$('Claim Buyer Context')"));
 const max = 'Hi Bedour,\n\nThanks for the quote. It\'s for a Cessna 210, qty 2. I have another offer on new at USD 8,416 each, '
   + 'can you match or beat that?\n\nThanks,\nMax';
-const context = (found, text = max) => new Function('$json', '$', read('check_context.js'))(
+const context = (found, text = max, asked = null) => new Function('$json', '$', read('check_context.js'))(
   {choices: [{finish_reason: 'stop', message: {content: JSON.stringify(found)}}]},
-  () => ({item: {json: {gmail_id: 'b1', text, failure: null}}})).json;
+  () => ({item: {json: {gmail_id: 'b1', text, failure: null, asked_conditions: asked}}})).json;
 assert.deepEqual(context({aircraft: 'Cessna 210', target_price: '8,416', currency: 'USD', price_basis: 'each'}).facts,
-  {aircraft: 'Cessna 210', target_price: '8416', currency: 'USD', price_basis: 'each'});
+  {aircraft: 'Cessna 210', target_price: '8416', currency: 'USD', price_basis: 'each', condition_answer: null, conditions: []});
 assert.deepEqual(context({aircraft: 'Boeing 737', target_price: '8000', currency: 'EUR', price_basis: 'total'}).facts,
-  {aircraft: null, target_price: null, currency: null, price_basis: null}, 'nothing the buyer did not write');
+  {aircraft: null, target_price: null, currency: null, price_basis: null, condition_answer: null, conditions: []}, 'nothing the buyer did not write');
 assert.equal(new Function('$json', '$', read('check_context.js'))({choices: []},
   () => ({item: {json: {gmail_id: 'b1', text: max, failure: null}}})).json.failure, 'context extraction failed');
 const contextRecord = new Function('$json', 'return ' + workflow.nodes.find(n => n.name === 'Record Context')
   .parameters.options.queryReplacement.slice(3, -2));
 assert.deepEqual(contextRecord({gmail_id: 'b1', facts: null, failure: 'x'}), ['b1', null, 'x']);
+// The answer to our condition question (068): the buyer's own words, and only when we asked.
+const answer = (found, text, asked) => { const f = context(found, text, asked).facts; return [f.condition_answer, f.conditions]; };
+const yes = {condition_answer: 'yes', condition_answer_quote: 'Yes, please  quote', accepted_conditions: []};
+assert.deepEqual(answer(yes, 'Yes, please quote.', 'OH, SV'), ['yes', []], 'a plain yes');
+assert.deepEqual(answer(yes, 'Yes, please quote.', null), [null, []], 'we asked nothing');
+assert.deepEqual(answer(yes, 'We will check.', 'OH'), [null, []], 'words the buyer did not write');
+assert.deepEqual(answer({...yes, condition_answer_quote: 'overhauled is fine', accepted_conditions: ['OH', 'SV']},
+  'Overhauled is fine for us', 'OH, SV'), ['yes', ['OH']], 'only the condition the buyer names');
+assert.deepEqual(answer({condition_answer: 'no', condition_answer_quote: 'NE only', accepted_conditions: ['NE']}, 'Sorry, NE only', 'OH'), ['no', []]);
+const contextInput = asked => JSON.parse(new Function('$json', '$', 'return ' + contextBody.trim().slice(3, -2))({text: 'Yes'},
+  () => ({item: {json: {asked_conditions: asked}}}))).messages[1].content;
+assert.equal(contextInput(null), 'Yes');
+assert.equal(contextInput('OH'), 'We asked the buyer whether these conditions are acceptable: OH. The buyer wrote:\nYes');
+
+// The question goes to the buyer: in their thread when they wrote to us, otherwise as a new email.
+assert.deepEqual(next('Questions Restore Trigger Input'), ['Claim Condition Questions']);
+const claim = {question_id: 7, recipient: 'buyer@haidar.example', new_subject: 'Your request for 23700-7', gmail_id: null, body: 'Hello'};
+const question = message => { const item = new Function('$json', '$', workflow.nodes.find(n => n.name === 'Build Question').parameters.jsCode)(message,
+  name => { assert.equal(name, 'Claim Condition Questions'); return {item: {json: claim}}; }).json;
+  assert.equal(item.question_id, 7);
+  return {thread: item.draft.message.threadId, mime: Buffer.from(item.draft.message.raw, 'base64url').toString()}; };
+const subjectOf = text => '=?UTF-8?B?' + Buffer.from(text).toString('base64') + '?=';
+const first = question({error: {message: 'not found'}});
+assert.equal(first.thread, undefined);
+assert.match(first.mime, /^To: buyer@haidar\.example\r\n/);
+assert.ok(first.mime.includes(subjectOf('Your request for 23700-7')) && !first.mime.includes('In-Reply-To'));
+const from = value => ({threadId: 't1', payload: {headers: [{name: 'From', value}, {name: 'Subject', value: 'Need 23700-7'}, {name: 'Message-ID', value: '<b@mail>'}]}});
+const inThread = question(from('Buyer <Buyer@haidar.example>'));
+assert.equal(inThread.thread, 't1');
+assert.ok(inThread.mime.includes('In-Reply-To: <b@mail>') && inThread.mime.includes(subjectOf('Re: Need 23700-7')));
+const digest = question(from('StockMarket <alerts@stockmarket.example>'));
+assert.equal(digest.thread, undefined, 'never into a thread the buyer is not in');
+assert.match(digest.mime, /^To: buyer@haidar\.example\r\n/);
+const recordQuestion = new Function('$json', '$', 'return ' + workflow.nodes.find(n => n.name === 'Record Question')
+  .parameters.options.queryReplacement.slice(3, -2));
+assert.deepEqual(recordQuestion({id: 'r-1', message: {threadId: 't2'}}, () => ({item: {json: {question_id: 7}}})), [7, 'r-1', 't2']);
 console.log('Buyer reply negotiator gate, quoted-text cut and offer check verified.');

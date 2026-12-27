@@ -26,6 +26,7 @@ final class InvoiceNinjaQuotes
         string $partNumber,
         int $quantity,
         BigDecimal $total,
+        ?string $condition = null,
     ): array {
         if (! $this->validId($clientId) || ! $this->validId($quoteNumber)
             || trim($partNumber) === '' || $quantity < 1 || $total->isNegative()) {
@@ -37,7 +38,7 @@ final class InvoiceNinjaQuotes
             'number' => $quoteNumber,
             'line_items' => [[
                 'product_key' => $partNumber,
-                'notes' => "Supply {$quantity} unit(s) of {$partNumber}.",
+                'notes' => "Supply {$quantity} unit(s) of {$partNumber}".($condition ? " in {$condition} condition." : '.'),
                 'quantity' => 1,
                 'cost' => (string) $total,
             ]],

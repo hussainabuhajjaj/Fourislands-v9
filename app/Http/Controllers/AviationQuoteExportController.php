@@ -49,7 +49,7 @@ final class AviationQuoteExportController
                     'Invoice Ninja export is already claimed. Reconcile before retrying.'
                 );
                 $draft = $ninja->createDraft(
-                    $clientId, $row->quote_number, $row->part_number, (int) $row->quantity, $total
+                    $clientId, $row->quote_number, $row->part_number, (int) $row->quantity, $total, $row->condition
                 );
                 abort_if($db->selectOne(
                     'SELECT aviation.record_customer_quote_export(?, ?) AS id', [$quote, $draft['quote_id']]
