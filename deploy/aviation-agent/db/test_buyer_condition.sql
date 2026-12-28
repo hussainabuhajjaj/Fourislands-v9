@@ -76,6 +76,21 @@ BEGIN
         ASSERT aviation.next_supplier_search(fixture.id, 3) IS NOT NULL, 'a refused offer does not';
         SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
         ASSERT step LIKE 'Agent: the buyer accepts NE only; searching for others on%', step;
+        -- 076: another supplier still has to complete an offer in a condition the buyer was not asked about.
+        INSERT INTO email_messages VALUES ('cond-open', 't-cond-open', 'supplier_mail', fixture.id, true);
+        INSERT INTO supplier_quotes (rfq_id, price, currency, condition, raw_email_id, confidence, review_reasons)
+        VALUES (fixture_rfq.id, 29000, 'USD', 'SV', 'cond-open', 0, '{condition_not_accepted,certificates}') RETURNING id INTO quote;
+        INSERT INTO supplier_reply_reviews (gmail_id, deal_id, rfq_id, quote_id, outcome, follow_up_draft_id)
+        VALUES ('cond-open', fixture.id, fixture_rfq.id, quote, 'quote_needs_review', 'cond-follow');
+        INSERT INTO approvals (deal_id, message_type, gmail_draft_id) VALUES (fixture.id, 'supplier_follow_up', 'cond-follow');
+        SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
+        ASSERT step LIKE 'You: the buyer accepts NE only%', 'the follow-up has not left: ' || step;
+        UPDATE approvals SET sent_at = now() WHERE gmail_draft_id = 'cond-follow';
+        SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
+        ASSERT step LIKE 'Agent: the buyer refused OH; waiting for the supplier to complete the SV offer on RFQ ' || fixture_rfq.id || '%', step;
+        UPDATE approvals SET sent_at = now() - interval '4 days' WHERE gmail_draft_id = 'cond-follow';
+        SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
+        ASSERT step LIKE 'You: the buyer accepts NE only%', 'a silent supplier goes back to the operator: ' || step;
         RAISE EXCEPTION USING ERRCODE = 'P0099';
     EXCEPTION WHEN SQLSTATE 'P0099' THEN NULL;  -- undo the "no"
     END;
