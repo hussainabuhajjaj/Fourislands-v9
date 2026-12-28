@@ -30,7 +30,7 @@
             <p class="fi-track-now">Step {{ $phase + 1 }} of {{ count($phases) }} · {{ $phases[$phase] }}</p>
             <div class="fi-next" role="status">
                 <i class="fa fa-arrow-right" aria-hidden="true"></i>
-                <div><strong>Next step</strong>{{ $stage[1] }}</div>
+                <div><strong>Next step</strong>{{ $nextStep ?? $stage[1] }}</div>
             </div>
         @endif
         @if (in_array($deal->status, ['new', 'needs_review', 'sourcing', 'rfq_sent', 'quotes_received', 'quoted'], true))

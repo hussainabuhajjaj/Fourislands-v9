@@ -177,9 +177,10 @@ final class AviationDealController extends Controller
         $timeline = $db->select('SELECT * FROM aviation.panel_deal_timeline(?, ?, ?)',
             [$deal->id, $timelineKind, ($timelinePage - 1) * 50]);
         $failedSends = $db->select('SELECT * FROM aviation.panel_failed_sends(?)', [$deal->id]);
+        $nextStep = $db->selectOne('SELECT next_step FROM aviation.panel_agent_board() WHERE id = ?', [$deal->id])?->next_step;
 
         return view('panel.aviation-deals.show', compact('deal', 'terms', 'suppliers', 'supplierSearch', 'offers', 'quotes', 'markup', 'negotiations', 'rates', 'order', 'fulfillment',
-            'shipping', 'documents', 'shippingIssues', 'timelineKinds', 'timelineKind', 'timelinePage', 'timeline', 'failedSends'));
+            'shipping', 'documents', 'shippingIssues', 'timelineKinds', 'timelineKind', 'timelinePage', 'timeline', 'failedSends', 'nextStep'));
     }
 
     public function storeSupplier(Request $request, int $deal, ?int $listing = null): RedirectResponse

@@ -104,4 +104,22 @@ class AviationAgentBoardTest extends TestCase
 
         return $admin;
     }
+
+    public function test_the_deal_page_shows_the_same_next_step_as_the_board(): void
+    {
+        $db = \Mockery::mock(\Illuminate\Database\ConnectionInterface::class);
+        DB::partialMock()->shouldReceive('connection')->with('aviation')->andReturn($db);
+        $db->shouldReceive('selectOne')->andReturnUsing(fn ($sql) => match (true) {
+            str_contains($sql, 'panel_deals(') => (object) ['id' => 28, 'part_number' => '23700-7', 'buyer_company' => 'Fixture Buyer',
+                'buyer_email' => 'buyer@example.test', 'quantity' => 1, 'condition' => 'NE', 'status' => 'rfq_sent', 'certificates' => '',
+                'source' => 'fixture', 'reference' => 'r-28'],
+            str_contains($sql, 'panel_agent_board()') => (object) ['next_step' => 'You: check the flagged message (last action)'],
+            default => null,
+        });
+        $db->shouldReceive('select')->andReturn([]);
+        $admin = new Admin;
+        $admin->id = 7;
+        $this->actingAs($admin, 'admin')->withoutMiddleware(PermissionMiddleware::class)->get('/panel/aviation-deals/28')->assertOk()
+            ->assertSee('You: check the flagged message (last action)')->assertDontSee('Wait for supplier offers and follow up');
+    }
 }
