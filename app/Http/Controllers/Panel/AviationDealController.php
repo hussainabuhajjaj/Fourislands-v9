@@ -156,6 +156,7 @@ final class AviationDealController extends Controller
         $terms = $db->selectOne('SELECT array_to_json(alternate_conditions) AS alternates, aog FROM aviation.panel_deal_terms(?)', [$deal->id]);
         $terms = ['alternates' => json_decode($terms->alternates ?? '[]', true), 'aog' => (bool) ($terms->aog ?? false)];
         $supplierSearch = $db->selectOne('SELECT * FROM aviation.panel_supplier_search(?)', [$deal->id]);
+        $leads = $db->select('SELECT * FROM aviation.panel_supplier_leads(?)', [$deal->id]);
         $offers = $db->select('SELECT * FROM aviation.panel_supplier_offers(?)', [$deal->id]);
 
         $quotes = $db->select('SELECT q.*, aviation.panel_quote_block(q.id) AS blocked FROM aviation.panel_buyer_quotes(?) q', [$deal->id]);
@@ -179,7 +180,7 @@ final class AviationDealController extends Controller
         $failedSends = $db->select('SELECT * FROM aviation.panel_failed_sends(?)', [$deal->id]);
         $nextStep = $db->selectOne('SELECT next_step FROM aviation.panel_agent_board() WHERE id = ?', [$deal->id])?->next_step;
 
-        return view('panel.aviation-deals.show', compact('deal', 'terms', 'suppliers', 'supplierSearch', 'offers', 'quotes', 'markup', 'negotiations', 'rates', 'order', 'fulfillment',
+        return view('panel.aviation-deals.show', compact('deal', 'terms', 'suppliers', 'supplierSearch', 'leads', 'offers', 'quotes', 'markup', 'negotiations', 'rates', 'order', 'fulfillment',
             'shipping', 'documents', 'shippingIssues', 'timelineKinds', 'timelineKind', 'timelinePage', 'timeline', 'failedSends', 'nextStep'));
     }
 

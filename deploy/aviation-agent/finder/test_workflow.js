@@ -14,7 +14,9 @@ assert.deepEqual(next('Has Search'), ['Find Suppliers'], 'an empty claim never r
 assert.deepEqual(next('Is Candidate'), ['Fetch Page']);
 assert.deepEqual(next('Is Candidate', 1), ['Summarize Search'], 'finishing runs after every candidate');
 assert.deepEqual(next('Fetch Page'), ['Fetch Website']);
-assert.deepEqual(next('Fetch Website'), ['Check Page']);
+assert.deepEqual(next('Fetch Website'), ['Find Contact Page']);
+assert.deepEqual(next('Find Contact Page'), ['Fetch Contact Page']);
+assert.deepEqual(next('Fetch Contact Page'), ['Check Page']);
 assert.deepEqual(next('Check Page'), ['Page Passed']);
 const fetchPage = workflow.nodes.find(n => n.name === 'Fetch Page').parameters;
 assert.match(fetchPage.headerParameters.parameters.find(h => h.name === 'User-Agent').value, /^Mozilla\/5\.0 /, 'pages see a browser');
@@ -38,7 +40,7 @@ assert.ok(search.parameters.jsonBody.trimEnd().endsWith('}}'));
 // The body still builds valid JSON once n8n evaluates it.
 const body = new Function('$json', 'return ' + search.parameters.jsonBody.trim().slice(3, -2))(
   {part_number: 'P1', condition: 'NE', quantity: 1, certificates: [], known_emails: []});
-assert.equal(JSON.parse(body).text.format.schema.properties.suppliers.items.required.length, 3);
+assert.equal(JSON.parse(body).text.format.schema.properties.suppliers.items.required.length, 4);
 assert.ok(workflow.nodes.every(n => !/gmail/.test(n.parameters.url ?? '')), 'the finder sends no mail');
 
 const claim = {search_id: 7, part_number: '1221235-17', condition: 'NE', quantity: 2, certificates: ['8130-3'],
@@ -52,15 +54,23 @@ const picked = pick([answer([
   {company: 'Good Parts', email: 'Sales@GoodParts.test', source_url: 'https://www.goodparts.test/p/1221235-17'},
   {company: 'Good Parts again', email: 'sales@goodparts.test', source_url: 'https://goodparts.test/other'},
   {company: 'Declined', email: 'parts@declined.test', source_url: 'https://declined.test/p'},
+  {company: 'No email', email: 'n/a', website: 'https://www.NoEmail.test/about', source_url: 'https://c.test/p'},
+  {company: 'Nothing', email: '', website: 'http://127.0.0.1/', source_url: 'https://d.test/p'},
   {company: 'Plain web', email: 'a@b.test', source_url: 'http://b.test/p'},
   {company: 'Marketplace', email: 'x@y.test', source_url: 'https://www.stockmarket.aero/x'},
-  {company: 'No email', email: 'n/a', source_url: 'https://c.test/p'},
 ])]);
+const shared = {kind: 'candidate', search_id: 7, part_number: '1221235-17', known_emails: claim.known_emails};
 assert.deepEqual(picked, [
-  {kind: 'candidate', search_id: 7, part_number: '1221235-17', company: 'Good Parts', email: 'sales@goodparts.test',
-    source_url: 'https://www.goodparts.test/p/1221235-17'},
+  {...shared, company: 'Good Parts', email: 'sales@goodparts.test', site: 'goodparts.test', source_url: 'https://www.goodparts.test/p/1221235-17'},
+  {...shared, company: 'No email', email: '', site: 'noemail.test', source_url: 'https://c.test/p'},
   {kind: 'finish', search_id: 7, failure: null,
-    summary: 'The web search suggested 6 suppliers (the first 5 were used). Not used: already on this deal (2), link not https (1), StockMarket page (1). 1 went on to have their web page checked'}]);
+    summary: 'The web search suggested 7 suppliers (the first 5 were used). Not used: already on this deal (2), no email address or website (1). 2 went on to have their web page checked',
+    leads: [{company: 'Nothing', source_url: 'https://d.test/p', website: null, reason: 'no email address or website'}]}]);
+assert.deepEqual(pick([answer([
+  {company: 'Plain web', email: 'a@b.test', source_url: 'http://b.test/p'},
+  {company: 'Marketplace', email: 'x@y.test', source_url: 'https://www.stockmarket.aero/x'}])])[0].leads,
+  [{company: 'Plain web', source_url: 'http://b.test/p', website: null, reason: 'link not https'}], 'StockMarket sellers are no leads');
+assert.equal(pick([answer([{company: 'Free mail', email: 'freemail@gmail.com', website: 'freemail.test', source_url: 'https://f.test/p'}])])[0].site, 'freemail.test');
 assert.deepEqual(pick([{error: {message: 'Incorrect API key provided: sk-proj-ab**cd'}}]),
   [{kind: 'finish', search_id: 7, failure: 'web search failed: Incorrect API key provided: [key]'}]);
 assert.deepEqual(pick([{status: 'completed', output: [{type: 'message', content: [{type: 'output_text', text: 'not json'}]}]}]),
@@ -86,13 +96,13 @@ assert.deepEqual(pick([cited]).map(item => item.source_url || item.summary), ['h
   'https://www.linkedin.com/posts/salt-river',
   'The web search suggested 3 suppliers. Not used: no web address (1) (it gave "Some page title" instead of a web address). 2 went on to have their web page checked']);
 assert.deepEqual(pick([answer([])]),
-  [{kind: 'finish', search_id: 7, failure: null, summary: 'The web search suggested 0 suppliers. 0 went on to have their web page checked'}]);
+  [{kind: 'finish', search_id: 7, failure: null, summary: 'The web search suggested 0 suppliers. 0 went on to have their web page checked', leads: []}]);
 
 // Only a fetched page that shows the exact part, with the exact email on it or on the company's home page, is kept.
-const candidate = (email, url) => ({kind: 'candidate', search_id: 7, part_number: '1221235-17', company: 'Co', email, source_url: url});
+const candidate = (email, url) => ({kind: 'candidate', search_id: 7, part_number: '1221235-17', company: 'Co', email, site: email.split('@')[1], source_url: url});
 const checkAll = rows => new Function('$input', '$', 'URL', read('check_page.js'))(
-  {all: () => rows.map(([, , website]) => ({json: website || {error: {message: 'timeout'}}}))},
-  node => ({itemMatching: index => ({json: rows[index][node === 'Fetch Page' ? 1 : 0]})})).map(i => i.json);
+  {all: () => rows.map(([, , , contact]) => ({json: contact || {error: {message: 'timeout'}}}))},
+  node => ({itemMatching: index => ({json: rows[index][{'Is Candidate': 0, 'Fetch Page': 1, 'Fetch Website': 2}[node]] || {error: {message: 'timeout'}}})})).map(i => i.json);
 const check = rows => checkAll(rows).filter(c => c.passed).map(c => c.email);
 const rows = [
   [candidate('sales@goodparts.test', 'https://www.goodparts.test/p'), {data: '<td>1221235-17</td><td>CAP SPAR</td>'}, {data: 'Sales@GoodParts.test'}],
@@ -120,6 +130,24 @@ assert.deepEqual(unseen.map(c => [c.passed, c.listing_seen, c.reason]), [[true, 
   [false, false, 'page did not open and the company website does not show the email'], [false, false, 'page does not exist'],
   [false, true, 'part number not on the page']]);
 
+// The Contact page gives or proves the address, on the company's own site only.
+const co = (values, ...pages) => { const c = checkAll([[{...candidate('', 'https://market.test/p'), company: 'Acme Aero Inc', site: 'acmeaero.test', ...values}, ...pages]])[0]; return [c.passed, c.email, c.reason]; };
+const seenPart = {data: 'P/N 1221235-17'}, noEmail = 'no sales email on the company website';
+assert.deepEqual(co({}, seenPart, {data: 'info@acmeaero.test'}, {data: 'hr@acmeaero.test <a href="mailto:Sales@acmeaero.test">'}), [true, 'sales@acmeaero.test', null], 'sales before info');
+assert.deepEqual(co({email: 'rfq@acmeaero.test'}, seenPart, null, {data: 'parts@acmeaero.test'}), [true, 'parts@acmeaero.test', null], 'the real address replaces an invented one');
+assert.deepEqual(co({}, seenPart, null, {data: 'sales@other.test hr@acmeaero.test'}), [false, '', noEmail], 'not another company, not personnel');
+assert.deepEqual(co({site: 'partsmarket.test'}, seenPart, {data: '<title>Parts Market</title>'}, {data: 'sales@partsmarket.test'}), [false, '', noEmail], 'a marketplace is not the company');
+assert.deepEqual(co({known_emails: ['Sales@acmeaero.test']}, seenPart, null, {data: 'sales@acmeaero.test'}), [false, 'sales@acmeaero.test', 'already on this deal']);
+assert.deepEqual(co({}, {data: 'another part'}, null, {data: 'sales@acmeaero.test'})[2], 'part number not on the page');
+const hidden = text => [0x2a, ...Buffer.from(text).map(byte => byte ^ 0x2a)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+assert.deepEqual(co({}, seenPart, null, {data: '<span class="__cf_email__" data-cfemail="' + hidden('sales@acmeaero.test') + '">[email&#160;protected]</span>'})[1], 'sales@acmeaero.test');
+const contactPage = html => new Function('$input', '$', read('find_contact_page.js'))({all: () => [{json: {data: html}}]},
+  () => ({itemMatching: () => ({json: {site: 'acmeaero.test'}})}))[0].json.contact_url;
+assert.deepEqual(['<a class="x" href="/en/contact-us">', '<a href="http://www.acmeaero.test/contact.html">', '<a href="contact.php">',
+  '<a href="https://evil.test/contact">', '<a href="mailto:contact@acmeaero.test">', undefined].map(contactPage),
+  ['https://acmeaero.test/en/contact-us', 'https://www.acmeaero.test/contact.html', 'https://acmeaero.test/contact.php',
+    'https://acmeaero.test/contact', 'https://acmeaero.test/contact', 'https://acmeaero.test/contact'], 'same site only');
+
 // The note says what the web returned, what was skipped and why each page-checked candidate was dropped.
 const summarize = (finishes, checks) => new Function('$input', '$', read('summarize_search.js'))(
   {all: () => finishes.map(json => ({json}))},
@@ -136,4 +164,8 @@ assert.deepEqual(summarize([{kind: 'finish', search_id: 7, failure: 'web search 
   [{kind: 'finish', search_id: 7, failure: 'web search failed: x', summary: null}]);
 assert.match(summarize([{kind: 'finish', search_id: 7, failure: null, summary: 'x1'}], unseen)[0].summary, /^x1\. Listing not confirmed, only the email on the company website \(1\)\. Removed/);
 assert.equal(summarize([{kind: 'finish', search_id: 7, failure: null, summary: 'x'.repeat(400)}], []).map(f => f.summary)[0].length, 300);
+assert.deepEqual(summarize([{kind: 'finish', search_id: 7, failure: null, summary: 'x', leads: [{company: 'A'}]}],
+  [{search_id: 7, passed: false, reason: 'page does not exist', company: 'B', source_url: 'https://b.test/p', site: 'b.test'},
+    {search_id: 7, passed: false, reason: 'already on this deal', company: 'C'}, {search_id: 8, passed: false, reason: 'x', company: 'D'}])[0].leads,
+  [{company: 'A'}, {company: 'B', source_url: 'https://b.test/p', website: 'b.test', reason: 'page does not exist'}]);
 console.log('Supplier finder gate, candidate filter and page evidence verified.');

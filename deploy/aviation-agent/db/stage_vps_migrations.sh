@@ -252,6 +252,10 @@ case "$phase" in
         prerequisite=073_manager_findings.sql
         migrations=(074_quote_block_reason.sql)
         ;;
+    supplier-leads)
+        prerequisite=074_quote_block_reason.sql
+        migrations=(075_supplier_leads.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

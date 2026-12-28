@@ -202,7 +202,7 @@
                 <button class="btn btn-primary" type="submit">Save listing</button>
             </form>
         @endif
-        @if (in_array($deal->status, ['needs_review', 'sourcing', 'rfq_sent'], true))
+        @if (in_array($deal->status, ['needs_review', 'sourcing', 'rfq_sent', 'quotes_received'], true))
             <div class="d-flex flex-wrap align-items-center mb-3">
                 <form class="mr-3 mb-2" method="POST" action="{{ route('panel.aviation-deals.suppliers.search', $deal->id) }}">
                     @csrf
@@ -223,6 +223,20 @@
                     @endif
                 </small>
             </div>
+            @if ($leads)
+                <details class="mb-3">
+                    <summary>Companies the agent found but could not use ({{ count($leads) }})</summary>
+                    <p class="text-muted small mt-2">From web searches, not checked. Look up the sales email yourself, then add the company with Save listing.</p>
+                    <ul class="mb-0">
+                        @foreach ($leads as $lead)
+                            <li><bdi>{{ $lead->company }}</bdi> · {{ $lead->reason }}
+                                @if ($lead->source_url) · <a href="{{ $lead->source_url }}" target="_blank" rel="noopener noreferrer nofollow">Listing<span class="sr-only"> of {{ $lead->company }}</span></a>@endif
+                                @if ($lead->website) · <a href="https://{{ $lead->website }}/" target="_blank" rel="noopener noreferrer nofollow">{{ $lead->website }}</a>@endif
+                            </li>
+                        @endforeach
+                    </ul>
+                </details>
+            @endif
         @endif
         <div class="table-responsive">
             <table class="table fi-rows">

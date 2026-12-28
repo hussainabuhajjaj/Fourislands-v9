@@ -12,5 +12,7 @@ return $input.all().map(item => {
   const unseen = checks.filter(check => check.search_id === finish.search_id && check.passed && !check.listing_seen).length;
   const summary = (finish.summary || '') + (unseen ? '. Listing not confirmed, only the email on the company website (' + unseen + ')' : '')
     + (reasons ? '. Removed after checking the page: ' + reasons : '');
-  return {json: {...finish, summary: summary.slice(0, 300) || null}};
+  const leads = (finish.leads || []).concat(checks.filter(check => check.search_id === finish.search_id && !check.passed && check.reason !== 'already on this deal')
+    .map(check => ({company: check.company, source_url: check.source_url, website: check.site || null, reason: check.reason})));
+  return {json: {...finish, summary: summary.slice(0, 300) || null, leads}};
 });

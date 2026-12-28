@@ -136,14 +136,19 @@ class AviationAgentBoardTest extends TestCase
             str_contains($sql, 'panel_quote_block(') => (object) ['reason' => 'The supplier offers condition OH.'],
             default => null,
         });
-        $db->shouldReceive('select')->andReturnUsing(fn ($sql) => str_contains($sql, 'panel_buyer_quotes(')
-            ? [$quote(2, null), $quote(1, 'The supplier offers condition OH.')] : []);
+        $db->shouldReceive('select')->andReturnUsing(fn ($sql) => match (true) {
+            str_contains($sql, 'panel_buyer_quotes(') => [$quote(2, null), $quote(1, 'The supplier offers condition OH.')],
+            str_contains($sql, 'panel_supplier_leads(') => [(object) ['company' => 'Lead <Co>', 'source_url' => 'https://lead.test/p',
+                'website' => 'lead.test', 'reason' => 'no sales email on the company website']],
+            default => [],
+        });
         $admin = new Admin;
         $admin->id = 7;
         $this->actingAs($admin, 'admin')->withoutMiddleware(PermissionMiddleware::class);
 
         $this->get('/panel/aviation-deals/16')->assertOk()->assertSee('Cannot be approved yet. The supplier offers condition OH.')
-            ->assertSee('Approve V2 and send to buyer')->assertDontSee('Approve V1 and send to buyer')->assertSee('Accepted conditions and urgency');
+            ->assertSee('Approve V2 and send to buyer')->assertDontSee('Approve V1 and send to buyer')->assertSee('Accepted conditions and urgency')
+            ->assertSee('Find more suppliers')->assertSee('Lead <Co>')->assertSee('href="https://lead.test/p"', false);
         $this->post(route('panel.aviation-deals.quotes.approve', [16, 1]))
             ->assertSessionHasErrorsIn('pricing', ['quote' => 'This version cannot be approved. The supplier offers condition OH.']);
     }
