@@ -90,7 +90,7 @@
                 <a href="#{{ $anchor }}">{{ $label }}</a>
             @endforeach
         </nav>
-        @if (in_array($deal->status, ['new', 'needs_review', 'sourcing', 'rfq_sent'], true))
+        @if (in_array($deal->status, ['new', 'needs_review', 'sourcing', 'rfq_sent', 'quotes_received'], true))
             <details class="mt-3" @if($errors->terms->any()) open @endif>
                 <summary>Accepted conditions and urgency</summary>
                 <form class="mt-3" action="{{ route('panel.aviation-deals.terms.update', $deal->id) }}" method="POST">
@@ -115,7 +115,7 @@
                         <input class="form-check-input" type="checkbox" id="terms-aog" name="aog" value="1" @checked($terms['aog'])>
                         <label class="form-check-label" for="terms-aog">AOG · urgent, RFQs ask sellers to reply as soon as possible</label>
                     </div>
-                    <p class="text-muted small">Used in RFQs drafted from now on. Sellers listing an accepted condition can be approved.</p>
+                    <p class="text-muted small">Used in RFQs drafted from now on. Sellers listing an accepted condition can be approved. Tick a condition only if the buyer accepts it: offers in it can then be quoted, and quotes up to your limit go out without your approval.</p>
                     <button type="submit" class="btn btn-outline-primary">Save conditions and urgency</button>
                 </form>
             </details>
@@ -460,6 +460,8 @@
                                             <button type="submit" class="btn btn-outline-primary btn-sm">Create quote and download PDF</button>
                                         </form>
                                     @endif
+                                @elseif ($canPrice && $quote->status === 'draft' && $quote->blocked)
+                                    <span>Cannot be approved yet. {{ $quote->blocked }}</span>
                                 @elseif ($canPrice && $quote->status === 'draft')
                                     <form method="POST" action="{{ route('panel.aviation-deals.quotes.approve', [$deal->id, $quote->id]) }}">
                                         @csrf

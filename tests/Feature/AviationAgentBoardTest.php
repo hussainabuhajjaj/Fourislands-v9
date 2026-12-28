@@ -122,4 +122,29 @@ class AviationAgentBoardTest extends TestCase
         $this->actingAs($admin, 'admin')->withoutMiddleware(PermissionMiddleware::class)->get('/panel/aviation-deals/28')->assertOk()
             ->assertSee('You: check the flagged message (last action)')->assertDontSee('Wait for supplier offers and follow up');
     }
+
+    public function test_a_blocked_quote_shows_its_reason_instead_of_the_approve_button(): void
+    {
+        $quote = fn (int $id, ?string $blocked) => (object) ['id' => $id, 'version' => $id, 'currency' => 'USD', 'cost' => '12100.00', 'price' => '15730.00',
+            'margin' => '3630.00', 'status' => 'draft', 'export_approved_at' => null, 'invoice_ninja_quote_id' => null, 'gmail_draft_id' => null, 'blocked' => $blocked];
+        $db = \Mockery::mock(ConnectionInterface::class);
+        DB::partialMock()->shouldReceive('connection')->with('aviation')->andReturn($db);
+        $db->shouldReceive('selectOne')->andReturnUsing(fn ($sql) => match (true) {
+            str_contains($sql, 'panel_deals(') => (object) ['id' => 16, 'part_number' => '5080-107', 'buyer_company' => 'Fixture Buyer',
+                'buyer_email' => 'buyer@example.test', 'quantity' => 1, 'condition' => 'AR', 'status' => 'quotes_received', 'certificates' => '',
+                'source' => 'fixture', 'reference' => 'r-16'],
+            str_contains($sql, 'panel_quote_block(') => (object) ['reason' => 'The supplier offers condition OH.'],
+            default => null,
+        });
+        $db->shouldReceive('select')->andReturnUsing(fn ($sql) => str_contains($sql, 'panel_buyer_quotes(')
+            ? [$quote(2, null), $quote(1, 'The supplier offers condition OH.')] : []);
+        $admin = new Admin;
+        $admin->id = 7;
+        $this->actingAs($admin, 'admin')->withoutMiddleware(PermissionMiddleware::class);
+
+        $this->get('/panel/aviation-deals/16')->assertOk()->assertSee('Cannot be approved yet. The supplier offers condition OH.')
+            ->assertSee('Approve V2 and send to buyer')->assertDontSee('Approve V1 and send to buyer')->assertSee('Accepted conditions and urgency');
+        $this->post(route('panel.aviation-deals.quotes.approve', [16, 1]))
+            ->assertSessionHasErrorsIn('pricing', ['quote' => 'This version cannot be approved. The supplier offers condition OH.']);
+    }
 }

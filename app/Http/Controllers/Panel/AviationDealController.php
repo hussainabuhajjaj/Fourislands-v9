@@ -158,7 +158,7 @@ final class AviationDealController extends Controller
         $supplierSearch = $db->selectOne('SELECT * FROM aviation.panel_supplier_search(?)', [$deal->id]);
         $offers = $db->select('SELECT * FROM aviation.panel_supplier_offers(?)', [$deal->id]);
 
-        $quotes = $db->select('SELECT * FROM aviation.panel_buyer_quotes(?)', [$deal->id]);
+        $quotes = $db->select('SELECT q.*, aviation.panel_quote_block(q.id) AS blocked FROM aviation.panel_buyer_quotes(?) q', [$deal->id]);
         $markup = $db->selectOne('SELECT aviation.panel_deal_markup(?) AS percent', [$deal->id])?->percent;
         $negotiations = $db->select('SELECT * FROM aviation.panel_negotiation_rounds(?)', [$deal->id]);
         $rates = $db->select('SELECT * FROM aviation.panel_offer_exchange_rates(?)', [$deal->id]);
@@ -439,7 +439,9 @@ final class AviationDealController extends Controller
             [$deal, $quote, 'admin:'.$request->user('admin')->getAuthIdentifier()],
         );
         if ($result?->id === null) {
-            return back()->withErrors(['quote' => 'This version cannot be approved: its supplier offer expired, changed price, or is in a condition the buyer has not accepted. See Supplier offers. After a price change the agent usually drafts a new version within 15 minutes.'], 'pricing');
+            $reason = DB::connection('aviation')->selectOne('SELECT aviation.panel_quote_block(?) AS reason', [$quote])?->reason;
+
+            return back()->withErrors(['quote' => 'This version cannot be approved. '.$reason], 'pricing');
         }
 
         return redirect()->route('panel.aviation-deals.show', $deal)
