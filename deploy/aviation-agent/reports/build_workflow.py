@@ -1,5 +1,5 @@
-"""Write the inactive n8n agent reports workflow to stdout: email each finished day, week and month report to the
-operator, and record every failed Aviation workflow run (this workflow is their error workflow)."""
+"""Write the inactive n8n agent reports workflow to stdout: email each finished day, week and month report and
+the latest news to the operator, and record every failed Aviation workflow run (this workflow is their error workflow)."""
 import json
 from pathlib import Path
 
@@ -31,6 +31,23 @@ node("Record Report", "postgres", 2.6, {"operation": "executeQuery",
      "options": {"queryReplacement": "={{ [$('Build Report Email').item.json.period, $('Build Report Email').item.json.period_end, "
                                       "$json.id ?? null, $json.error?.message ?? ($json.id ? null : 'not sent')] }}"}})
 chain("Every 15 Minutes", "Claim Reports", "Build Report Email", "Send Report", "Record Report")
+
+# News (079): what the agents did since the last email, at most one email per check; an unsent one is claimed again later.
+node("Every 5 Minutes (News)", "scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}})
+node("Claim News", "postgres", 2.6, {"operation": "executeQuery", "query": "SELECT * FROM aviation.claim_agent_notifications()"})
+# The Postgres node may emit a bare {success: true} item for an empty result.
+node("Has News", "if", 2.2, {"conditions": {"options": {"typeValidation": "loose"}, "combinator": "and", "conditions": [{
+    "leftValue": "={{ Boolean($json.items) }}", "rightValue": "",
+    "operator": {"type": "boolean", "operation": "true", "singleValue": True}}]}})
+node("Build News Email", "code", 2, {"mode": "runOnceForEachItem", "jsCode": (directory / "build_notification.js").read_text()})
+node("Send News", "httpRequest", 4.2, {
+    "method": "POST", "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+    "authentication": "predefinedCredentialType", "nodeCredentialType": "gmailOAuth2",
+    "sendBody": True, "specifyBody": "json", "jsonBody": "={{ JSON.stringify($json.message) }}"}, onError="continueRegularOutput")
+node("Record News", "postgres", 2.6, {"operation": "executeQuery",
+     "query": "SELECT aviation.record_agent_notification($1, $2) AS recorded",
+     "options": {"queryReplacement": "={{ [$json.id ?? null, $json.id ? null : ($json.error?.message ?? 'not sent')] }}"}})
+chain("Every 5 Minutes (News)", "Claim News", "Has News", "Build News Email", "Send News", "Record News")
 
 node("On Workflow Error", "errorTrigger", 1, {})
 node("Record Error", "postgres", 2.6, {"operation": "executeQuery",

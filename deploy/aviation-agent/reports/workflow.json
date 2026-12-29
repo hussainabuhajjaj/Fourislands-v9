@@ -88,12 +88,126 @@
       }
     },
     {
+      "name": "Every 5 Minutes (News)",
+      "id": "every-5-minutes-(news)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Claim News",
+      "id": "claim-news",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM aviation.claim_agent_notifications()"
+      }
+    },
+    {
+      "name": "Has News",
+      "id": "has-news",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($json.items) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Build News Email",
+      "id": "build-news-email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// The news email: plain text from aviation.claim_agent_notifications(), sent only to the operator's reviewer address.\nconst items = (typeof $json.items === 'string' ? JSON.parse($json.items) : $json.items) ?? [];\nconst total = Number($json.total);\nconst deals = [...new Set(items.map(item => item.deal_id))];\nconst name = id => { const item = items.find(i => i.deal_id === id); return id ? `#${id} ${item.part}` : 'no deal'; };\nconst lines = deals.flatMap(id => [\n  id ? `Deal ${name(id)} for ${items.find(i => i.deal_id === id).buyer}` : 'Not linked to a deal',\n  ...items.filter(item => item.deal_id === id).map(item => `- ${item.label}${item.detail ? ': ' + item.detail.replace(/\\s+/g, ' ') : ''}`),\n  ...(id ? [`https://fourislands.net/panel/aviation-deals/${id}`] : []), '',\n]);\nif (total > items.length) lines.push(`And ${total - items.length} more: https://fourislands.net/panel/aviation-deals/board`);\nconst subject = 'Agent news: ' + (total === 1 ? `${items[0].label}, ${name(deals[0])}`\n  : `${total} updates, ${deals.slice(0, 3).map(name).join(', ')}${deals.length > 3 ? ' and others' : ''}`);\nconst body = lines.join('\\n').trim();\nconst address = String($json.recipient ?? '').trim();\nif (!items.length || !/^[^\\s<>@,;:\"]+@[^\\s<>@,;:\"]+[.][A-Za-z]{2,}$/.test(address)) return {json: {message: null, subject, body}};\nconst raw = [\n  'To: ' + address,\n  'Subject: =?UTF-8?B?' + Buffer.from(subject).toString('base64') + '?=',\n  'MIME-Version: 1.0',\n  'Content-Type: text/plain; charset=UTF-8',\n  'Content-Transfer-Encoding: base64',\n  '',\n  Buffer.from(body).toString('base64'),\n].join('\\r\\n');\nreturn {json: {message: {raw: Buffer.from(raw).toString('base64url')}, subject, body}};\n"
+      }
+    },
+    {
+      "name": "Send News",
+      "id": "send-news",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.message) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Record News",
+      "id": "record-news",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.record_agent_notification($1, $2) AS recorded",
+        "options": {
+          "queryReplacement": "={{ [$json.id ?? null, $json.id ? null : ($json.error?.message ?? 'not sent')] }}"
+        }
+      }
+    },
+    {
       "name": "On Workflow Error",
       "id": "on-workflow-error",
       "type": "n8n-nodes-base.errorTrigger",
       "typeVersion": 1,
       "position": [
-        1100,
+        2420,
         0
       ],
       "parameters": {}
@@ -104,7 +218,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        1320,
+        2640,
         0
       ],
       "parameters": {
@@ -155,6 +269,61 @@
         [
           {
             "node": "Record Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 5 Minutes (News)": {
+      "main": [
+        [
+          {
+            "node": "Claim News",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim News": {
+      "main": [
+        [
+          {
+            "node": "Has News",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has News": {
+      "main": [
+        [
+          {
+            "node": "Build News Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build News Email": {
+      "main": [
+        [
+          {
+            "node": "Send News",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send News": {
+      "main": [
+        [
+          {
+            "node": "Record News",
             "type": "main",
             "index": 0
           }
