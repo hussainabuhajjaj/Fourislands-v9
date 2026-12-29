@@ -260,6 +260,10 @@ case "$phase" in
         prerequisite=075_supplier_leads.sql
         migrations=(076_open_offer_after_refusal.sql)
         ;;
+    reply-reporting)
+        prerequisite=076_open_offer_after_refusal.sql
+        migrations=(077_reply_reporting.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

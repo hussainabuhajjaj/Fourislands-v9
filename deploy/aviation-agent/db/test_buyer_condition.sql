@@ -88,6 +88,13 @@ BEGIN
         UPDATE approvals SET sent_at = now() WHERE gmail_draft_id = 'cond-follow';
         SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
         ASSERT step LIKE 'Agent: the buyer refused OH; waiting for the supplier to complete the SV offer on RFQ ' || fixture_rfq.id || '%', step;
+        -- 077: so does an incomplete offer in the requested condition, or in none.
+        UPDATE supplier_quotes SET condition = 'NE', review_reasons = '{price_basis,certificates}' WHERE id = quote;
+        SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
+        ASSERT step LIKE 'Agent: the buyer refused OH; waiting for the supplier to complete the NE offer on RFQ ' || fixture_rfq.id || '%', step;
+        UPDATE supplier_quotes SET condition = NULL WHERE id = quote;
+        SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
+        ASSERT step LIKE 'Agent: the buyer refused OH; waiting for the supplier to complete the offer on RFQ ' || fixture_rfq.id || '%', step;
         UPDATE approvals SET sent_at = now() - interval '4 days' WHERE gmail_draft_id = 'cond-follow';
         SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
         ASSERT step LIKE 'You: the buyer accepts NE only%', 'a silent supplier goes back to the operator: ' || step;
