@@ -7,5 +7,7 @@ return {json: {
   id: $json.id, thread: $json.threadId, sender, subject: header('Subject').slice(0, 500),
   // Gmail's own receipt time, so the agents read each party's mail oldest first and act on the latest last.
   received: /^\d{10,14}$/.test($json.internalDate ?? '') ? new Date(Number($json.internalDate)).toISOString() : null,
-  bulk: header('List-Unsubscribe') !== '' || ($json.labelIds ?? []).some(label => bulkCategories.includes(label)),
+  // Gmail files Google's security alerts under Updates; they must stay in the inbox (29 December).
+  bulk: !sender.endsWith('@accounts.google.com')
+    && (header('List-Unsubscribe') !== '' || ($json.labelIds ?? []).some(label => bulkCategories.includes(label))),
 }};

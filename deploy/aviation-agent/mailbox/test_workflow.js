@@ -28,6 +28,9 @@ assert.deepEqual(run('read_headers.js', message).json, {id: 'm1', thread: 't1', 
 assert.equal(run('read_headers.js', {...message, internalDate: '1796850000000'}).json.received, '2026-12-09T21:00:00.000Z', 'Gmail receipt time');
 message.labelIds.push('CATEGORY_PROMOTIONS');
 assert.equal(run('read_headers.js', message).json.bulk, true);
+const alert = from => run('read_headers.js', {id: 'a', labelIds: ['INBOX', 'CATEGORY_UPDATES'], payload: {headers: [{name: 'From', value: from}]}}).json.bulk;
+assert.equal(alert('Google <no-reply@accounts.google.com>'), false, 'a security alert stays in the inbox');
+assert.equal(alert('News <news@accounts.google.com.example.test>'), true, 'a lookalike domain does not');
 
 // Sent mail: every To address, lowercased, with Gmail's own time.
 assert.deepEqual(run('read_sent.js', {id: 's1', internalDate: '1796850000000', payload: {headers: [
