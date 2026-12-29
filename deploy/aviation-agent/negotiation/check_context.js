@@ -13,7 +13,7 @@ const plane = typeof found.aircraft === 'string' ? found.aircraft.trim() : '';
 const aircraft = plane && plane.length <= 120 && squash(text).includes(squash(plane)) ? plane : null;
 const digits = String(found.target_price ?? '').replace(/[,\s]/g, '');
 const price = /^\d{1,14}(\.\d{1,4})?$/.test(digits)
-  && new RegExp('(^|[^\\d.])' + digits.replace('.', '\\.') + '(?!\\.?\\d)').test(written) ? digits : null;
+  && new RegExp('(^|[^\\d.])' + digits.replace('.', '\\.') + '(?!\\.?\\d|k\\b)', 'i').test(written) ? digits : null;
 const code = typeof found.currency === 'string' ? found.currency.trim().toUpperCase() : '';
 const symbols = {USD: /\bUSD\b|\$/i, EUR: /\bEUR\b|€/i, GBP: /\bGBP\b|£/i};
 const currency = /^[A-Z]{3}$/.test(code) && (symbols[code] ?? new RegExp('\\b' + code + '\\b', 'i')).test(text) ? code : null;

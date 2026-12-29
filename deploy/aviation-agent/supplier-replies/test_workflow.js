@@ -63,7 +63,7 @@ const multiflight = {outcome: 'quote', decline: null, unit_price: '8695.00', cur
 const read1 = check(multiflight);
 assert.deepEqual(read1.reply, {outcome: 'quote', decline: null, price: '8695.00', currency: 'USD', price_basis: null,
   condition: null, certificates: [], lead_time_days: 90, valid_days: null, quantity_available: null, moq: null,
-  questions: [], note: 'Asks for aircraft details to confirm, or if needed sooner.'});
+  questions: [], note: 'Asks for aircraft details to confirm, or if needed sooner.', price_unread: null});
 assert.equal(read1.sender, 'dept.stores@multiflight.example');
 
 // Anything the supplier did not write is dropped: invented price, condition, certificate, basis, quantity, currency.
@@ -96,6 +96,21 @@ assert.deepEqual(topics('We have stock.', {topic: 'condition', quote: ne}), [], 
 assert.deepEqual(topics('Is NE ok? Who is the end user?', {topic: 'condition', quote: 'Is NE ok?'}, {topic: 'other', quote: 'Who is the end user?'}),
   ['condition', 'other']);
 assert.equal(check({...multiflight, validity: '30 days'}).reply.valid_days, null, 'validity not written is dropped');
+
+// Deal 16, 21 December: a price in thousands. Part numbers are left alone.
+const plainMail = text => prepare({threadId: 't', payload: {mimeType: 'text/plain', headers: [], body: {data: Buffer.from(text).toString('base64url')}}}).text;
+const austin = plainMail("Note, we found you a better price in an OH unit; it's priced at $28.5k");
+assert.ok(austin.endsWith('priced at $28500'), austin);
+assert.deepEqual(['USD 9k', '12.25k EUR', 'P/N 5080-12K USD 40', 'MS21140K'].map(plainMail), ['USD 9000', '12250 EUR', 'P/N 5080-12K USD 40', 'MS21140K']);
+const oh = {...multiflight, unit_price: '28500', condition: 'OH', lead_time: null, note: null};
+assert.deepEqual([check(oh, austin).reply.price, check(oh, austin).reply.condition, check(oh, austin).reply.price_unread], ['28500', 'OH', null]);
+const bare = check({...oh, unit_price: '28.5'}, 'OH unit for 28.5k').reply;
+assert.deepEqual([bare.price, bare.price_unread], [null, '28.5'], 'thousands are never read as the bare number');
+assert.equal(clarified.price_unread, null, 'no price written is still a clarification');
+// Services are not stock: the note keeps the offer with the operator (071 looks for these words).
+const services = ['Exchange price $5000 plus core charge', 'We can overhaul your unit for $5000', 'OVHL, REPAIR $5000'];
+for (const text of services) assert.match(check({...oh, unit_price: '5000'}, text).reply.note ?? '', /exchange/, text);
+assert.equal(check({...oh, unit_price: '5000'}, 'Overhauled unit, $5000 each, tag from repair station').reply.note, null, 'an overhauled unit is a sale');
 
 const failed = new Function('$json', '$', read('check_reply.js'))({error: {message: 'rate limit'}},
   () => ({item: {json: mail}})).json;

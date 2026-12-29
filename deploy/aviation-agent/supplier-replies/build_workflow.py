@@ -47,10 +47,10 @@ PROMPT = ("A supplier replied to our request for quotation for an aircraft part.
           "quote, question if it only asks something, otherwise other. Copy values exactly as written: unit_price as "
           "digits and decimal point only; currency as an ISO code when a code or symbol is written ($ is USD); "
           "price_basis each or total only when the supplier says so; condition only when written (new NE, new surplus "
-          "NS, overhauled OH, serviceable SV, as removed AR); certificates as written; lead_time as the exact words "
+          "NS, overhauled OH, serviceable SV, as removed AR; the codes REPAIR, OVHL, EXCHANGE, MFG, DIST and CERT are services or seller types, never a condition); certificates as written; lead_time as the exact words "
           "(for example 60-90 days); validity as the exact words for how long the quote is valid (for example 30 days). "
           "A reply may only answer questions about an earlier quote without repeating the price; still fill what it states. note: one short sentence on anything the supplier asks for or makes the offer "
-          "depend on, else null. questions: one entry for each question the supplier actually asks us, whatever the outcome, with quote being their exact words; most messages have none or one. Topics: condition (for example whether new or surplus is acceptable), quantity, certificates, aircraft (type, tail or serial number), part_number, other for "
+          "depend on, or that the price is for a repair, overhaul or exchange, else null. questions: one entry for each question the supplier actually asks us, whatever the outcome, with quote being their exact words; most messages have none or one. Topics: condition (for example whether new or surplus is acceptable), quantity, certificates, aircraft (type, tail or serial number), part_number, other for "
           "any other question about this request; empty when it asks nothing, and for advertising. Use null for anything not written. Never calculate, convert or guess.")
 
 node("Every 5 Minutes", "scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}})

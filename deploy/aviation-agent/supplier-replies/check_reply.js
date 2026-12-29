@@ -12,12 +12,14 @@ const text = mail.text, lower = text.toLowerCase();
 const written = text.replace(/(\d)[,\s](?=\d{3}\b)/g, '$1');
 const number = (value, pattern) => {
   const digits = String(value ?? '').replace(/[,\s]/g, '');
-  return pattern.test(digits) && new RegExp('(^|[^\\d.])' + digits.replace('.', '\\.') + '(?!\\.?\\d)').test(written) ? digits : null;
+  return pattern.test(digits) && new RegExp('(^|[^\\d.])' + digits.replace('.', '\\.') + '(?!\\.?\\d|k\\b)', 'i').test(written) ? digits : null;
 };
 const count = value => { const n = number(value, /^[1-9]\d{0,8}$/); return n === null ? null : Number(n); };
 const said = pattern => pattern.test(text);
 
 const price = number(found.unit_price, /^\d{1,12}(\.\d{1,4})?$/);
+// A price the supplier wrote but we could not verify: SQL then never completes the earlier offer with its old price (078).
+const unread = price === null && /\d/.test(found.unit_price ?? '') ? String(found.unit_price).trim().slice(0, 40) : null;
 const code = typeof found.currency === 'string' ? found.currency.trim().toUpperCase() : '';
 const symbols = {USD: /\bUSD\b|\$/i, EUR: /\bEUR\b|€/i, GBP: /\bGBP\b|£/i};
 const currency = /^[A-Z]{3}$/.test(code) && (symbols[code] ?? new RegExp('\\b' + code + '\\b', 'i')).test(text) ? code : null;
@@ -49,12 +51,18 @@ const asked = (Array.isArray(found.questions) ? found.questions : [])
 // "other" beside a known topic for the same words is the same question.
 const questions = [...new Set(asked.filter(q => q.topic !== 'other'
   || !asked.some(k => k.topic !== 'other' && flat(k.quote) === flat(q.quote))).map(q => q.topic))];
+// StockMarket's REPAIR, OVHL and EXCHANGE codes are services, not stock: with "exchange" or "repair" in its note, an offer
+// is never quoted to the buyer without the operator (071).
+const service = said(/\bexchange\b(?! rate)|\bOVHL\b|\bcore (charge|deposit|return|value)|\b(repair|overhaul)(ing)? (your|capab|service|price|cost|quote|only)|\bcapabilit/i)
+  ? 'May be a repair or exchange offer, not a sale: check the email.' : null;
+const note = typeof found.note === 'string' ? found.note.trim() : '';
 const reply = {
   outcome, decline: outcome === 'declined' && ['no_stock', 'will_not_quote'].includes(found.decline) ? found.decline : null,
   price, currency, price_basis: basis, condition, certificates, lead_time_days: leadDays,
   valid_days: days(found.validity),
   quantity_available: count(found.quantity_available), moq: count(found.moq),
   questions,
-  note: typeof found.note === 'string' && found.note.trim() ? found.note.trim().slice(0, 300) : null,
+  note: [service, note].filter(Boolean).join(' ').slice(0, 300) || null,
+  price_unread: unread,
 };
 return {json: {...base, reply, failure: null}};

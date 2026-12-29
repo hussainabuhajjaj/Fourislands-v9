@@ -52,6 +52,7 @@ assert.equal(check({offer_total: '1200', currency: 'USD'}).offer, null, 'our quo
 assert.equal(check({offer_total: '950', currency: 'USD'}).offer, null, 'an invented number is dropped');
 assert.equal(check({offer_total: '1000', currency: null}, 'Fine at 1000.50 total').offer, null, 'no prefix matches');
 assert.equal(check({offer_total: '1000.50', currency: null}, 'Fine at 1,000.50 total').offer, '1000.50');
+assert.equal(check({offer_total: '12.5', currency: 'USD'}, 'We can pay 12.5k').offer, null, 'thousands are never read as the bare number');
 assert.deepEqual(check({offer_total: null, currency: null}, 'Thanks, we will confirm next week.'),
   {gmail_id: 'g1', offer: null, currency: null, order: null, failure: null});
 const failed = new Function('$json', '$', read('check_offer.js'))({error: {message: 'rate limit'}},

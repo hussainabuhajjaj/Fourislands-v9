@@ -9,7 +9,7 @@ if (!failure && choice?.finish_reason === 'stop' && choice.message?.content) {
   const number = value => { const digits = String(value ?? '').replace(/[,\s]/g, ''); return /^\d{1,14}(\.\d{1,4})?$/.test(digits) ? digits : null; };
   const digits = number(found.offer_total);
   const written = mail.text.replace(/(\d)[,\s](?=\d{3}\b)/g, '$1');
-  if (digits && new RegExp('(^|[^\\d.])' + digits.replace('.', '\\.') + '(?!\\.?\\d)').test(written)) {
+  if (digits && new RegExp('(^|[^\\d.])' + digits.replace('.', '\\.') + '(?!\\.?\\d|k\\b)', 'i').test(written)) {
     offer = digits;
     currency = typeof found.currency === 'string' && /^[A-Za-z]{3}$/.test(found.currency) ? found.currency.toUpperCase() : null;
   }

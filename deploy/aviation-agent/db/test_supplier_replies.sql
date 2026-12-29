@@ -212,6 +212,15 @@ BEGIN
         ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_follow_ups(10) f WHERE f.gmail_id = 'q-fourth'), 'three answers per RFQ';
     END;
 
+    -- 078: a price the reader could not verify leaves the earlier offer alone and goes to the operator (deal 16).
+    INSERT INTO email_messages VALUES ('sr-unread', 't-sr-unread', 'supplier_mail', fixture.id, true);
+    PERFORM aviation.claim_supplier_replies(10);
+    SELECT * INTO STRICT offer FROM supplier_quotes WHERE rfq_id = fixture_rfq.id ORDER BY id DESC LIMIT 1;
+    ASSERT aviation.record_supplier_reply_reading('sr-unread', 't-sr-unread', 'supplier@example.test',
+        '{"outcome":"quote","price":null,"price_unread":"28,5k","condition":"OH","valid_days":30}', NULL) = 'needs_review';
+    ASSERT (SELECT q = offer FROM supplier_quotes q WHERE q.rfq_id = fixture_rfq.id ORDER BY q.id DESC LIMIT 1), 'the offer is unchanged';
+    ASSERT (SELECT note FROM supplier_reply_reviews WHERE gmail_id = 'sr-unread') = 'price not recorded, the supplier wrote "28,5k"';
+
     -- A decline closes the RFQ the same way the panel's "Seller declined" does; bad numbers are never cast.
     UPDATE rfqs SET status = 'sent' WHERE id = fixture_rfq.id;
     INSERT INTO email_messages VALUES ('sr-decline', 't-sr-decline', 'supplier_mail', fixture.id, true),
