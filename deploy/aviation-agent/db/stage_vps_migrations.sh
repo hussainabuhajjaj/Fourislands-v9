@@ -272,6 +272,10 @@ case "$phase" in
         prerequisite=078_unread_price.sql
         migrations=(079_agent_notifications.sql)
         ;;
+    hidden-reply)
+        prerequisite=079_agent_notifications.sql
+        migrations=(080_hidden_supplier_reply.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2
