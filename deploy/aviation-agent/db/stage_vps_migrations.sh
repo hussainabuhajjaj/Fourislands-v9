@@ -284,6 +284,10 @@ case "$phase" in
         prerequisite=081_offer_without_buyer_email.sql
         migrations=(082_repeated_follow_up.sql)
         ;;
+    offer-reminder)
+        prerequisite=082_repeated_follow_up.sql
+        migrations=(083_incomplete_offer_reminder.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2
