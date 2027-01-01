@@ -6,6 +6,7 @@ DO $$
 DECLARE
     fixture deals%ROWTYPE;
     rfq bigint;
+    newer bigint;
     wanted text;
     step text;
 BEGIN
@@ -55,6 +56,14 @@ BEGIN
     wanted := replace(wanted, to_char(now() - interval '2 days', '(FMDD Mon)'), to_char(now() - interval '4 days', '(FMDD Mon)'));
     SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
     ASSERT step = wanted, 'open question: ' || step;
+    -- 085: a newer open reply on another RFQ is named before the old question.
+    INSERT INTO contacts (company, email, type) VALUES ('Newer Supplier', 'sales@newer.test', 'supplier') RETURNING id INTO newer;
+    INSERT INTO rfqs (deal_id, supplier_id, status, sent_at) VALUES (fixture.id, newer, 'sent', now() - interval '2 days') RETURNING id INTO newer;
+    INSERT INTO supplier_reply_reviews (gmail_id, deal_id, rfq_id, outcome, note, reviewed_at)
+    VALUES ('hr-2', fixture.id, newer, 'needs_review', 'Which certificate?', now() - interval '1 day');
+    SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
+    ASSERT step LIKE 'You: check the reply from Newer Supplier on RFQ ' || newer || ' %', 'newest first: ' || step;
+    DELETE FROM supplier_reply_reviews WHERE gmail_id = 'hr-2';
     UPDATE supplier_reply_reviews SET note = NULL WHERE gmail_id = 'hr-1';
     SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
     ASSERT step IS DISTINCT FROM wanted, 'no question';
