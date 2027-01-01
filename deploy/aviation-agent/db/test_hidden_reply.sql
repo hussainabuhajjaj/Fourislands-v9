@@ -19,8 +19,8 @@ BEGIN
     UPDATE rfqs SET status = 'sent', sent_at = now() - interval '5 days' WHERE id = rfq;
     INSERT INTO email_messages (gmail_id, thread_id, category, deal_id, processed)
     VALUES ('hr-1', 't-hr', 'supplier_mail', fixture.id, true), ('hr-2', 't-hr', 'supplier_mail', fixture.id, true);
-    INSERT INTO supplier_reply_reviews (gmail_id, deal_id, rfq_id, outcome, note, reviewed_at)
-    VALUES ('hr-1', fixture.id, rfq, 'needs_review', 'Please make your offer.', now() - interval '2 days');
+    INSERT INTO supplier_reply_reviews (gmail_id, deal_id, rfq_id, outcome, note, asks, reviewed_at)
+    VALUES ('hr-1', fixture.id, rfq, 'needs_review', 'Please make your offer.', '{other}', now() - interval '2 days');
     SELECT 'You: check the reply from ' || c.company || ' on RFQ ' || rfq || ' (' || to_char(now() - interval '2 days', 'FMDD Mon') || ')'
     INTO STRICT wanted FROM rfqs r JOIN contacts c ON c.id = r.supplier_id WHERE r.id = rfq;
 
@@ -64,10 +64,11 @@ BEGIN
     SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
     ASSERT step LIKE 'You: check the reply from Newer Supplier on RFQ ' || newer || ' %', 'newest first: ' || step;
     DELETE FROM supplier_reply_reviews WHERE gmail_id = 'hr-2';
-    UPDATE supplier_reply_reviews SET note = NULL WHERE gmail_id = 'hr-1';
+    -- 086: an advert has a note but asks nothing.
+    UPDATE supplier_reply_reviews SET note = 'Advertising their services.', asks = '{}' WHERE gmail_id = 'hr-1';
     SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
-    ASSERT step IS DISTINCT FROM wanted, 'no question';
-    UPDATE supplier_reply_reviews SET note = 'Please make your offer.' WHERE gmail_id = 'hr-1';
+    ASSERT step IS DISTINCT FROM wanted, 'advert';
+    UPDATE supplier_reply_reviews SET asks = '{other}' WHERE gmail_id = 'hr-1';
     INSERT INTO supplier_quotes (rfq_id, raw_email_id, confidence, review_reasons) VALUES (rfq, 'hr-1', 0, '{price}');
     SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
     ASSERT step IS DISTINCT FROM wanted, 'RFQ with an offer';
