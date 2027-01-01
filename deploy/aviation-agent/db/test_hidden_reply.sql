@@ -31,7 +31,7 @@ BEGIN
     SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
     ASSERT step = wanted, step;
 
-    -- A drafted answer, a newer reply, a closed RFQ or 3 days end it.
+    -- A drafted answer, a newer reply or a closed RFQ ends it.
     UPDATE supplier_reply_reviews SET follow_up_draft_id = 'hr-d' WHERE gmail_id = 'hr-1';
     SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
     ASSERT step LIKE 'Agent: the buyer accepts NE only%', 'answered: ' || step;
@@ -47,9 +47,21 @@ BEGIN
     UPDATE rfqs SET status = 'sent' WHERE id = rfq;
     SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
     ASSERT step = wanted, step;
-    UPDATE supplier_reply_reviews SET reviewed_at = now() - interval '3 days' WHERE gmail_id = 'hr-1';
+    -- 084: an open question outlives the 3 days and the "no answer" record; a reply that asks nothing does not.
+    UPDATE supplier_reply_reviews SET reviewed_at = now() - interval '4 days' WHERE gmail_id = 'hr-1';
+    INSERT INTO audit_log (deal_id, actor, action, input, occurred_at)
+    VALUES (fixture.id, 'agent:supplier-replies', 'supplier_no_answer', jsonb_build_object('rfq_id', rfq), now() + interval '2 seconds');
+    ASSERT aviation.rfq_unanswered(rfq);
+    wanted := replace(wanted, to_char(now() - interval '2 days', '(FMDD Mon)'), to_char(now() - interval '4 days', '(FMDD Mon)'));
     SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
-    ASSERT step IS DISTINCT FROM wanted, 'three days';
+    ASSERT step = wanted, 'open question: ' || step;
+    UPDATE supplier_reply_reviews SET note = NULL WHERE gmail_id = 'hr-1';
+    SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
+    ASSERT step IS DISTINCT FROM wanted, 'no question';
+    UPDATE supplier_reply_reviews SET note = 'Please make your offer.' WHERE gmail_id = 'hr-1';
+    INSERT INTO supplier_quotes (rfq_id, raw_email_id, confidence, review_reasons) VALUES (rfq, 'hr-1', 0, '{price}');
+    SELECT b.next_step INTO step FROM aviation.panel_agent_board() b WHERE b.id = fixture.id;
+    ASSERT step IS DISTINCT FROM wanted, 'RFQ with an offer';
 END
 $$;
 

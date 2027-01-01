@@ -288,6 +288,10 @@ case "$phase" in
         prerequisite=082_repeated_follow_up.sql
         migrations=(083_incomplete_offer_reminder.sql)
         ;;
+    open-reply-stays)
+        prerequisite=083_incomplete_offer_reminder.sql
+        migrations=(084_open_reply_stays.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2
