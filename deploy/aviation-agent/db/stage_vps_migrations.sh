@@ -300,6 +300,10 @@ case "$phase" in
         prerequisite=085_newest_open_reply.sql
         migrations=(086_adverts_leave_board.sql)
         ;;
+    flagged-reply-reason)
+        prerequisite=086_adverts_leave_board.sql
+        migrations=(087_flagged_reply_reason.sql)
+        ;;
     *)
         printf 'Unknown deployment phase: %s\n' "$phase" >&2
         exit 2

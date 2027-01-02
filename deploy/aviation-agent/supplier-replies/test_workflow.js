@@ -63,7 +63,8 @@ const multiflight = {outcome: 'quote', decline: null, unit_price: '8695.00', cur
 const read1 = check(multiflight);
 assert.deepEqual(read1.reply, {outcome: 'quote', decline: null, price: '8695.00', currency: 'USD', price_basis: null,
   condition: null, certificates: [], lead_time_days: 90, valid_days: null, quantity_available: null, moq: null,
-  questions: [], note: 'Asks for aircraft details to confirm, or if needed sooner.', price_unread: null});
+  questions: [], note: 'Asks for aircraft details to confirm, or if needed sooner.', price_unread: null,
+  opening: mail.text.replace(/\s+/g, ' ').slice(0, 200)});
 assert.equal(read1.sender, 'dept.stores@multiflight.example');
 
 // Anything the supplier did not write is dropped: invented price, condition, certificate, basis, quantity, currency.

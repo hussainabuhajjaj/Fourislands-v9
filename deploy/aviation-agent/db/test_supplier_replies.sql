@@ -153,6 +153,17 @@ BEGIN
     ASSERT aviation.record_supplier_reply_reading('sr-open', 't-sr-open', 'supplier@example.test', quote, NULL) = 'quote_needs_review';
     ASSERT aviation.record_supplier_reply_reading('sr-thanks', 't-sr-thanks', 'supplier@example.test',
         '{"outcome":"other","certificates":[],"note":null}', NULL) = 'needs_review', 'no terms, nothing to update';
+    -- 087: a reply flagged without a note shows the supplier's own words; a note is never replaced.
+    ASSERT (SELECT note FROM supplier_reply_reviews WHERE gmail_id = 'sr-thanks') IS NULL, 'nothing to show';
+    UPDATE supplier_reply_reviews SET outcome = 'claimed' WHERE gmail_id = 'sr-thanks';
+    ASSERT aviation.record_supplier_reply_reading('sr-thanks', 't-sr-thanks', 'supplier@example.test',
+        '{"outcome":"other","certificates":[],"note":null,"opening":"We will check and revert."}', NULL) = 'needs_review';
+    ASSERT (SELECT output->>'note' FROM audit_log WHERE input->>'gmail_id' = 'sr-thanks' ORDER BY id DESC LIMIT 1)
+        = 'the supplier wrote: "We will check and revert."';
+    UPDATE supplier_reply_reviews SET outcome = 'claimed' WHERE gmail_id = 'sr-thanks';
+    ASSERT aviation.record_supplier_reply_reading('sr-thanks', 't-sr-thanks', 'supplier@example.test',
+        '{"outcome":"other","certificates":[],"note":"Asks for a form.","opening":"Hello"}', NULL) = 'needs_review';
+    ASSERT (SELECT note FROM supplier_reply_reviews WHERE gmail_id = 'sr-thanks') = 'Asks for a form.';
     ASSERT aviation.record_supplier_reply_reading('sr-clarify', 't-sr-clarify', 'supplier@example.test',
         '{"outcome":"other","price":null,"price_basis":"each","condition":"NE","certificates":["8130-3"],"valid_days":30,"note":null}',
         NULL) = 'quote', 'every flag answered';

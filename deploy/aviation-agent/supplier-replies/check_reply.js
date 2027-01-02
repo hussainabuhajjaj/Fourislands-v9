@@ -64,5 +64,7 @@ const reply = {
   questions,
   note: [service, note].filter(Boolean).join(' ').slice(0, 300) || null,
   price_unread: unread,
+  // Shown to the operator when the reply is flagged without a note (087).
+  opening: text.replace(/\s+/g, ' ').trim().slice(0, 200),
 };
 return {json: {...base, reply, failure: null}};
