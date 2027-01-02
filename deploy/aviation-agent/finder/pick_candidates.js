@@ -17,7 +17,9 @@ $input.all().forEach((item, index) => {
       .flatMap(part => part.content || []).filter(part => part.type === 'output_text');
     const text = texts.map(part => part.text).join('');
     citations = texts.flatMap(part => part.annotations || []).filter(a => a.type === 'url_citation' && a.url && a.title);
-    try { suppliers = JSON.parse(text).suppliers; } catch (error) { suppliers = null; }
+    // The model sometimes writes typographic hyphens (U+2010, U+2011), which break links and emails (deal 947).
+    const hyphens = (key, value) => typeof value === 'string' ? value.replace(/[\u2010\u2011]/g, '-') : value;
+    try { suppliers = JSON.parse(text, hyphens).suppliers; } catch (error) { suppliers = null; }
   }
   if (!Array.isArray(suppliers)) {
     // The reason lands in the panel note; any key echoed back by an auth error is masked.

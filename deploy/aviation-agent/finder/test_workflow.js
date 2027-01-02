@@ -85,6 +85,10 @@ assert.deepEqual(pick([answer([
 ])]).map(item => item.source_url || item.summary), ['https://bare.test/p/1221235-17',
   'https://www.hancockaviation.com/aircraft-parts/',
   'The web search suggested 3 suppliers. Not used: no web address (1) (it gave "" instead of a web address). 2 went on to have their web page checked']);
+// Typographic hyphens in a link, website or email are read as plain ones (deal 947).
+assert.deepEqual(pick([answer([{company: 'AMP Aero', email: 'sales@amp\u2011aero.test', website: 'amp\u2010aero.test',
+  source_url: 'https://amp\u2011aero.test/parts/8901\u2011326/'}])])[0],
+  {...shared, company: 'AMP Aero', email: 'sales@amp-aero.test', site: 'amp-aero.test', source_url: 'https://amp-aero.test/parts/8901-326/'});
 const cited = answer([
   {company: 'HEICO Repair Group', email: 'sales@heico.test', source_url: 'HEICO Repair Group | 284T0052-39: RADOME ASSY. page'},
   {company: 'Salt River Aviation, LLC', email: 'parts@saltriver.test', source_url: 'Salt River Aviation, LLC LinkedIn post'},
