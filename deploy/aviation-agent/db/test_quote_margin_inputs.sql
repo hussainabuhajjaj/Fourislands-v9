@@ -79,7 +79,7 @@ BEGIN
     ASSERT NOT aviation.claim_invoice_ninja_client(buyer,'USD');
     ASSERT aviation.record_invoice_ninja_client(buyer,'USD','fixtureClient') = buyer;
     ASSERT aviation.record_invoice_ninja_client(buyer,'USD','differentClient') IS NULL;
-    ASSERT (SELECT client_id FROM aviation.customer_quote_export_input(original.id)) = 'fixtureClient';
+    ASSERT (SELECT (client_id, condition) FROM aviation.customer_quote_export_input(original.id)) = ('fixtureClient'::text, 'NE'::text);
     ASSERT NOT aviation.claim_customer_quote_gmail(original.id);
     ASSERT (SELECT quote_number FROM aviation.claim_customer_quote_export(original.id))
         = 'FI-' || deal || '-V1';
@@ -99,7 +99,9 @@ BEGIN
     UPDATE aviation.supplier_quotes SET moq=3 WHERE id=quote;
     ASSERT aviation.quote_margin_input(deal,quote,'USD',2,rate) IS NULL;
     UPDATE aviation.supplier_quotes SET moq=1, valid_until=now()-interval '1 day' WHERE id=quote;
-    ASSERT aviation.quote_margin_input(deal,quote,'USD',2,rate) IS NULL;
+    ASSERT aviation.quote_margin_input(deal,quote,'USD',2,rate) IS NULL, 'an expired offer is not priced';
+    UPDATE aviation.supplier_quotes SET valid_until=NULL WHERE id=quote;
+    ASSERT aviation.quote_margin_input(deal,quote,'USD',2,rate) IS NOT NULL, '066: no stated validity is still priced';
     UPDATE aviation.supplier_quotes SET valid_until=now()+interval '1 day', certs_offered='{}' WHERE id=quote;
     ASSERT aviation.quote_margin_input(deal,quote,'USD',2,rate) IS NULL;
 

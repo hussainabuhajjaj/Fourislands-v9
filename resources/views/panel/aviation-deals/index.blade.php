@@ -128,12 +128,12 @@
                     </label>
                 @endforeach
             </fieldset>
-            <p class="fi-muted">Quotes and prices always wait for your approval on the Agent Board, whatever the mode.</p>
+            <p class="fi-muted">In Send mode the agents send buyer quotes and counter-offers up to your limit. Larger ones wait for you on the Agent Board. Prices always come from your margin rules.</p>
 
             <div class="form-row">
                 <fieldset class="form-group col-md-6 fi-plain">
                     <legend class="col-form-label pt-0">Send automatically in Send mode</legend>
-                    @foreach (['intake_acknowledgement' => 'Buyer acknowledgements', 'supplier_rfq' => 'Supplier RFQs'] as $type => $label)
+                    @foreach (['intake_acknowledgement' => 'Buyer acknowledgements', 'supplier_rfq' => 'Supplier RFQs', 'supplier_follow_up' => 'Supplier follow-up questions', 'supplier_chase' => 'Reminders to suppliers who have not replied', 'buyer_condition_question' => 'Asking the buyer about the condition suppliers offer', 'buyer_quote_reminder' => 'Reminders to buyers who have not answered a quote'] as $type => $label)
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="auto-{{ $type }}" name="auto_send_types[]" value="{{ $type }}"
                                 @checked(in_array($type, old('auto_send_types', isset($control->auto_send_types) ? explode(',', trim($control->auto_send_types, '{}')) : []), true))>
@@ -145,6 +145,15 @@
                     <label for="agent-reviewer">Reviewer email for agent notifications</label>
                     <input class="form-control" id="agent-reviewer" name="reviewer_email" type="email" dir="ltr" maxlength="254" value="{{ old('reviewer_email', $control->reviewer_email ?? '') }}">
                 </div>
+            </div>
+            <div class="form-row">
+                @foreach (['quote_limit' => 'Buyer quotes without my approval, up to (USD)', 'order_limit' => 'Supplier orders without my approval, up to (USD)'] as $field => $label)
+                    <div class="form-group col-md-6">
+                        <label for="agent-{{ $field }}">{{ $label }}</label>
+                        <input class="form-control" id="agent-{{ $field }}" name="{{ $field }}" type="number" min="0.01" step="0.01" dir="ltr" value="{{ old($field, $limits->$field ?? '') }}">
+                        <small class="form-text">Total per {{ $field === 'quote_limit' ? 'quote' : 'order' }}. Leave empty to approve every one yourself.</small>
+                    </div>
+                @endforeach
             </div>
             <div class="form-group">
                 <label for="agent-allowlist">Only send to</label>

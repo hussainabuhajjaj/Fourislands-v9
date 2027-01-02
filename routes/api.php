@@ -32,6 +32,9 @@ Route::post('/aviation/purchase-orders/{purchaseOrder}/convert', AviationPurchas
 Route::post('/aviation/supplier-purchases/{supplierPurchase}/export', AviationSupplierPurchaseController::class)
     ->whereNumber('supplierPurchase')->middleware([AuthenticateAviationQuote::class, RequireAviationAgentDraftMode::class, 'throttle:30,1']);
 
+Route::post('/aviation/supplier-purchases/{supplierPurchase}/issue', [AviationSupplierPurchaseController::class, 'issue'])
+    ->whereNumber('supplierPurchase')->middleware([AuthenticateAviationQuote::class, RequireAviationAgentDraftMode::class, 'throttle:30,1']);
+
 Route::post('/aviation/supplier-rfqs/{supplierRfq}/export', AviationSupplierRfqController::class)
     ->whereNumber('supplierRfq')->middleware([AuthenticateAviationQuote::class, RequireAviationAgentDraftMode::class, 'throttle:30,1']);
 
@@ -41,5 +44,6 @@ Route::post('/aviation/supplier-quotes', AviationSupplierQuoteController::class)
 Route::prefix('/aviation/quotes')->middleware([AuthenticateAviationQuote::class, RequireAviationAgentDraftMode::class, 'throttle:30,1'])->group(function () {
     Route::post('/', AviationQuoteController::class);
     Route::post('/{quote}/export', [AviationQuoteExportController::class, 'prepare'])->whereNumber('quote');
+    Route::post('/{quote}/mark-sent', [AviationQuoteExportController::class, 'markSent'])->whereNumber('quote');
     Route::post('/{quote}/gmail-draft', [AviationQuoteExportController::class, 'recordDraft'])->whereNumber('quote');
 });

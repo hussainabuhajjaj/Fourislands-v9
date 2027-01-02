@@ -44,6 +44,16 @@ BEGIN
     ASSERT draft.message LIKE '%Condition: NE%' AND draft.message LIKE '%CoC%';
     ASSERT draft.message NOT LIKE '%private-buyer%' AND draft.message NOT LIKE '%cheaper@example.test%';
     ASSERT NOT EXISTS (SELECT 1 FROM aviation.prepare_supplier_rfqs(request, 1));
+    -- A claim with no draft after 30 minutes is retried, 3 attempts in all (046).
+    ASSERT aviation.set_agent_control('draft', NULL, 'admin:1') = 'draft';
+    ASSERT NOT EXISTS (SELECT FROM aviation.approved_rfqs_awaiting_draft(20) a WHERE a.deal_id = request);
+    UPDATE aviation.rfqs SET draft_claimed_at = now() - interval '31 minutes' WHERE id = draft.rfq_id;
+    ASSERT EXISTS (SELECT FROM aviation.approved_rfqs_awaiting_draft(20) a WHERE a.deal_id = request);
+    ASSERT (SELECT rfq_id FROM aviation.prepare_supplier_rfqs(request, 1)) = draft.rfq_id, 'stale claim retried';
+    ASSERT (SELECT draft_attempts FROM aviation.rfqs WHERE id = draft.rfq_id) = 2;
+    UPDATE aviation.rfqs SET draft_claimed_at = now() - interval '31 minutes', draft_attempts = 3 WHERE id = draft.rfq_id;
+    ASSERT NOT EXISTS (SELECT FROM aviation.approved_rfqs_awaiting_draft(20) a WHERE a.deal_id = request);
+    ASSERT NOT EXISTS (SELECT 1 FROM aviation.prepare_supplier_rfqs(request, 1)), 'after 3 attempts a person decides';
     UPDATE aviation.rfqs SET draft_claimed_at = NULL WHERE id = draft.rfq_id;
     ASSERT (SELECT rfq_id FROM aviation.prepare_supplier_rfqs(request, 1)) = draft.rfq_id;
     ASSERT aviation.record_supplier_draft(draft.rfq_id, 'r-fixture') = draft.rfq_id;
@@ -84,7 +94,8 @@ BEGIN
     ASSERT NOT EXISTS (SELECT FROM aviation.prepare_supplier_rfqs(request, 5, 'USD', ARRAY[marketplace]));
     ASSERT (SELECT count(*) FROM aviation.rfqs WHERE deal_id = request) = 1;
     ASSERT NOT EXISTS (SELECT FROM aviation.claim_supplier_rfq_export(draft.rfq_id));
-    ASSERT NOT EXISTS (SELECT FROM aviation.lock_panel_rfq_registration(request, draft.rfq_id));
+    ASSERT (SELECT email FROM aviation.lock_panel_rfq_registration(request, draft.rfq_id)) = 'marketplace@example.test',
+        'an RFQ the agent claimed for an approved supplier needs no listing (045)';
     ASSERT aviation.record_deal_supplier_listing(request, 'Marketplace Supplier', 'marketplace@example.test', 'SOURCE-123', 'NE', 4) IS NOT NULL;
     ASSERT NOT EXISTS (SELECT FROM aviation.lock_panel_rfq_registration(prior, draft.rfq_id));
     ASSERT (SELECT email FROM aviation.lock_panel_rfq_registration(request, draft.rfq_id)) = 'marketplace@example.test';

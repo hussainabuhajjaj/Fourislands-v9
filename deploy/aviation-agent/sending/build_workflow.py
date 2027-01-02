@@ -55,6 +55,20 @@ for start, end, branch in [("Every Minute", "Claim Approved Sends", 0), ("Claim 
                            ("Send Draft", "Record Sent", 0)]:
     connect(start, end, branch)
 
+# Cleanup: a rejected approval's Gmail draft is deleted so it cannot be sent by mistake or clutter the thread.
+node("Every 15 Minutes (Cleanup)", "scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "minutes", "minutesInterval": 15}]}})
+sql("Claim Rejected Drafts", "SELECT * FROM aviation.claim_rejected_drafts(10)")
+node("Delete Draft", "httpRequest", 4.2, {
+    "method": "DELETE", "url": "={{ 'https://gmail.googleapis.com/gmail/v1/users/me/drafts/' + encodeURIComponent($json.gmail_draft_id) }}",
+    "authentication": "predefinedCredentialType", "nodeCredentialType": "gmailOAuth2",
+    "options": {"response": {"response": {"fullResponse": True}}}}, onError="continueRegularOutput")
+sql("Record Cleanup", "SELECT aviation.record_draft_cleanup($1::bigint, $2::integer) AS outcome",
+    "={{ [$('Claim Rejected Drafts').item.json.id, $json.statusCode ?? Number(String($json.error?.httpCode ?? "
+    "$json.error?.message ?? '').match(/\\d{3}/)?.[0] ?? 0)] }}")
+for start, end in [("Every 15 Minutes (Cleanup)", "Claim Rejected Drafts"), ("Claim Rejected Drafts", "Delete Draft"),
+                   ("Delete Draft", "Record Cleanup")]:
+    connect(start, end)
+
 print(json.dumps({"name": "Aviation Send Approved Messages", "active": False, "nodes": nodes, "connections": connections,
                   "settings": {"executionOrder": "v1", "saveDataErrorExecution": "all",
                                "saveDataSuccessExecution": "none", "saveManualExecutions": False}}, indent=2))

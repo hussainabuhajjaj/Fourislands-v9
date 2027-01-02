@@ -166,6 +166,82 @@
           "queryReplacement": "={{ [$('Read Recipients').item.json.id, $('Read Recipients').item.json.failure ?? 'recipient not allowlisted'] }}"
         }
       }
+    },
+    {
+      "name": "Every 15 Minutes (Cleanup)",
+      "id": "every-15-minutes-(cleanup)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Claim Rejected Drafts",
+      "id": "claim-rejected-drafts",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM aviation.claim_rejected_drafts(10)",
+        "options": {}
+      }
+    },
+    {
+      "name": "Delete Draft",
+      "id": "delete-draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ 'https://gmail.googleapis.com/gmail/v1/users/me/drafts/' + encodeURIComponent($json.gmail_draft_id) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Record Cleanup",
+      "id": "record-cleanup",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.record_draft_cleanup($1::bigint, $2::integer) AS outcome",
+        "options": {
+          "queryReplacement": "={{ [$('Claim Rejected Drafts').item.json.id, $json.statusCode ?? Number(String($json.error?.httpCode ?? $json.error?.message ?? '').match(/\\d{3}/)?.[0] ?? 0)] }}"
+        }
+      }
     }
   ],
   "connections": {
@@ -247,6 +323,39 @@
         [
           {
             "node": "Record Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 15 Minutes (Cleanup)": {
+      "main": [
+        [
+          {
+            "node": "Claim Rejected Drafts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Rejected Drafts": {
+      "main": [
+        [
+          {
+            "node": "Delete Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Draft": {
+      "main": [
+        [
+          {
+            "node": "Record Cleanup",
             "type": "main",
             "index": 0
           }

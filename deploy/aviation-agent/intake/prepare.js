@@ -64,11 +64,14 @@ if (marketplace) {
     const quantity = block.match(/\bQuantity(?: needed)?:[ \t]*(\d+)(?=[ \t]*(?:\r?\n|$))/i);
     const condition = block.match(/(?:Any available Condition and Capability Code|Condition\/Capability Code):[ \t]*([^\r\n]+)/i);
     const value = quantity ? Number(quantity[1]) : null;
+    // "Parts Wanted <category> <buyer company>"; the category is dropped when it is a known one.
+    const wanted = block.match(/^Parts Wanted[ \t]+(.+)$/im)?.[1].trim() ?? '';
+    const company = wanted.replace(/^(?:(?:Air ?Frame|Engine|Avionics|APU|Landing Gear|Rotable|Consumable|Expendable|Hardware|Component)s?(?: Parts)?|Other)[ \t]+/i, '');
     return [{
       part_number: part[1], quantity: value > 0 && value <= 2147483647 ? value : null,
-      condition: condition?.[1]?.trim() ?? null, certs_required: [],
+      condition: condition?.[1]?.trim() ?? null, certs_required: [], buyer_company: company.slice(0, 150) || null,
     }];
   });
-  return { json: { ...event, classification: { ...review, language: 'en', parts } } };
+  return { json: { ...event, classification: { ...review, language: 'en', marketplace: 'stockmarket', parts } } };
 }
 return { json: { ...event, schema, body } };

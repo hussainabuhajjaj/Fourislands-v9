@@ -64,13 +64,16 @@ final class AviationSupplierRfqEndpointTest extends TestCase
             "$origin/api/v1/rfqs" => Http::response(['data' => [
                 'id' => 'fixtureRfq', 'vendor_id' => 'fixtureVendor', 'number' => 'FI-RFQ-8', 'status_id' => '1',
             ]]),
+            "$origin/api/v1/rfqs/fixtureRfq/download" => Http::response('%PDF-1.7 fixture', 200, ['Content-Type' => 'application/pdf']),
         ]);
 
-        for ($attempt = 0; $attempt < 2; $attempt++) {
-            $this->withToken('fixture-token')->postJson('/api/aviation/supplier-rfqs/8/export', ['deal_id' => 42])
-                ->assertOk()->assertExactJson(['rfq_id' => 8, 'invoice_ninja_rfq_id' => 'fixtureRfq']);
-        }
-        Http::assertSentCount($mappedVendor === null ? 5 : 2);
+        $this->withToken('fixture-token')->postJson('/api/aviation/supplier-rfqs/8/export', ['deal_id' => 42])
+            ->assertOk()->assertExactJson(['rfq_id' => 8, 'invoice_ninja_rfq_id' => 'fixtureRfq']);
+        // The RFQ agent asks for the PDF to attach; a retry reuses the same Invoice Ninja RFQ.
+        $this->withToken('fixture-token')->postJson('/api/aviation/supplier-rfqs/8/export', ['deal_id' => 42, 'with_pdf' => true])
+            ->assertOk()->assertExactJson(['rfq_id' => 8, 'invoice_ninja_rfq_id' => 'fixtureRfq',
+                'pdf' => base64_encode('%PDF-1.7 fixture')]);
+        Http::assertSentCount($mappedVendor === null ? 6 : 3);
         if ($mappedVendor === null) {
             Http::assertSent(fn (Request $request) => $request->method() === 'POST'
                 && $request->url() === "$origin/api/v1/vendors"

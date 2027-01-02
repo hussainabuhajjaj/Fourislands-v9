@@ -23,6 +23,9 @@ assert.deepEqual(classification.parts.map(part => [part.part_number, part.quanti
   ['204-012-104-005', 4, 'NE'], ['204-310-101-101', 7, 'NE'],
   ['GE90-94B', null, 'MFG, CERT, OVHL, REPAIR'], ['2474M64P07', null, 'NE, AR'],
 ]);
+assert.equal(classification.marketplace, 'stockmarket');
+assert.deepEqual(classification.parts.map(part => part.buyer_company),
+  ['PT. FERO NUSA PERKASA', 'PT. FERO NUSA PERKASA', 'SONOVISION MALAYSIA SDN BHD', 'SKYWARDS GLOBAL']);
 gmail.payload.headers[0].value = 'buyer@example.test';
 gmail.payload.body.data = Buffer.from('Please quote two NE units of AB-123.').toString('base64url');
 assert.equal(prepare(gmail).json.schema.properties.category.enum[0], 'buy_request');

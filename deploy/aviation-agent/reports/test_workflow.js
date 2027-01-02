@@ -12,7 +12,9 @@ assert.deepEqual(next('Every 15 Minutes'), ['Claim Reports']);
 assert.deepEqual(next('Build Report Email'), ['Send Report']);
 assert.deepEqual(next('Send Report'), ['Record Report']);
 assert.deepEqual(next('On Workflow Error'), ['Record Error']);
-assert.deepEqual(workflow.nodes.filter(n => /gmail/.test(n.parameters.url ?? '')).map(n => n.name), ['Send Report']);
+assert.deepEqual(workflow.nodes.filter(n => /gmail/.test(n.parameters.url ?? '')).map(n => n.name), ['Send Report', 'Send News']);
+assert.deepEqual(['Every 5 Minutes (News)', 'Claim News', 'Has News', 'Build News Email', 'Send News'].map(name => next(name)[0]),
+  ['Claim News', 'Has News', 'Build News Email', 'Send News', 'Record News']);
 
 const report = {
   from: '2026-12-06T00:00:00+00:00', to: '2026-12-07T00:00:00+00:00',
@@ -46,4 +48,20 @@ const error = expression('Record Error', 'queryReplacement');
 assert.deepEqual(error({workflow: {name: 'Aviation Intake'}, execution: {id: 77, lastNodeExecuted: 'Get Message', error: {message: '401'}}}),
   ['Aviation Intake', 'Get Message', '401', '77']);
 assert.deepEqual(error({}), [null, null, null, null]);
+// News: grouped by deal, only to the operator, and nothing without items.
+const news = json => new Function('$json', read('build_notification.js'))(json).json;
+const items = [{deal_id: 16, part: '5080-107', buyer: 'Specto', label: 'New email from the supplier', detail: ''},
+  {deal_id: 275, part: 'HL10VF8-8', buyer: 'HK Youxiang', label: 'New deal', detail: '4 x NE, from stockmarket.aero'},
+  {deal_id: 16, part: '5080-107', buyer: 'Specto', label: 'Supplier reply needs a check', detail: 'APD: USD 12100 AR\n· certificates'}];
+const mailed = news({recipient: 'operator@example.test', total: '3', items});
+assert.equal(mailed.subject, 'Agent news: 3 updates, #16 5080-107, #275 HL10VF8-8');
+assert.equal(mailed.body, ['Deal #16 5080-107 for Specto', '- New email from the supplier', '- Supplier reply needs a check: APD: USD 12100 AR · certificates',
+  'https://fourislands.net/panel/aviation-deals/16', '', 'Deal #275 HL10VF8-8 for HK Youxiang', '- New deal: 4 x NE, from stockmarket.aero',
+  'https://fourislands.net/panel/aviation-deals/275'].join('\n'));
+assert.match(Buffer.from(mailed.message.raw, 'base64url').toString(), /^To: operator@example.test\r\n/);
+assert.equal(news({recipient: 'operator@example.test', total: 1, items: [items[1]]}).subject, 'Agent news: New deal, #275 HL10VF8-8');
+assert.ok(news({recipient: 'operator@example.test', total: 130, items}).body.includes('And 127 more'));
+assert.equal(news({recipient: 'x\r\nBcc: a@b.c', total: 3, items}).message, null, 'no header injection');
+const newsSent = expression('Record News', 'queryReplacement');
+assert.deepEqual([newsSent({id: 'm2'}), newsSent({error: {message: 'Forbidden'}})], [['m2', null], [null, 'Forbidden']]);
 console.log('Agent reports workflow verified.');

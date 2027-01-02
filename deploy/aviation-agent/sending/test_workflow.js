@@ -29,3 +29,13 @@ assert.equal(allowed(recipients(null), {allowed: true}), true);
 assert.equal(allowed(recipients(null), {allowed: false}), false);
 assert.equal(allowed(recipients('draft not found or already sent'), {allowed: true}), false);
 console.log('Sender workflow, recipient parsing and send guard verified.');
+
+// Cleanup deletes only rejected drafts (SQL claims them) and records Gmail's status, including 404 for already gone.
+assert.deepEqual(next('Claim Rejected Drafts'), ['Delete Draft']);
+assert.equal(byName['Delete Draft'].parameters.method, 'DELETE');
+const cleanup = new Function('$json', '$', 'return ' + byName['Record Cleanup'].parameters.options.queryReplacement.slice(3, -2));
+const claimed = () => ({item: {json: {id: '8'}}});
+assert.deepEqual(cleanup({statusCode: 204, body: ''}, claimed), ['8', 204]);
+assert.deepEqual(cleanup({error: {message: '404 - Requested entity was not found.'}}, claimed), ['8', 404]);
+assert.deepEqual(cleanup({error: {httpCode: '500'}}, claimed), ['8', 500]);
+console.log('Draft cleanup verified.');

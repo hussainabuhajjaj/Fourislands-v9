@@ -26,7 +26,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT * FROM aviation.prepare_supplier_rfqs($1::bigint, 5, 'USD', $2::bigint[])",
+        "query": "SELECT p.*, $1::bigint AS deal_id FROM aviation.prepare_supplier_rfqs($1::bigint, 5, 'USD', $2::bigint[]) p",
         "options": {
           "queryReplacement": "={{ [$json.deal_id, $json.approved_supplier_ids === undefined ? null : '{' + $json.approved_supplier_ids.map(id => { if (!/^[1-9][0-9]*$/.test(String(id))) throw new Error('Invalid supplier ID'); return String(id); }).join(',') + '}'] }}"
         }
@@ -38,12 +38,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        500,
+        750,
         0
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const { supplier_email, subject, message } = $json;\nif (!/^[^\\s<>@,;:\"]+@[^\\s<>@,;:\"]+[.][A-Za-z]{2,}$/.test(supplier_email)) {\n  throw new Error('Invalid supplier address on RFQ ' + $json.rfq_id);\n}\nconst encodedSubject = Buffer.from(subject).toString('base64');\nconst raw = [\n  'To: ' + supplier_email,\n  'Subject: =?UTF-8?B?' + encodedSubject + '?=',\n  'MIME-Version: 1.0',\n  'Content-Type: text/plain; charset=UTF-8',\n  'Content-Transfer-Encoding: base64',\n  '',\n  Buffer.from(message).toString('base64'),\n].join('\\r\\n');\nreturn { json: { message: { raw: Buffer.from(raw).toString('base64url') } } };"
+        "jsCode": "const rfq = $('Claim Supplier RFQs').item.json;\nconst { supplier_email, subject, message } = rfq;\n// Every agent RFQ carries its Invoice Ninja document; no PDF, no draft.\nif (!/^[A-Za-z0-9+/]+=*$/.test($json.pdf ?? '')) {\n  throw new Error('Invoice Ninja PDF missing for RFQ ' + rfq.rfq_id);\n}\nif (!/^[^\\s<>@,;:\"]+@[^\\s<>@,;:\"]+[.][A-Za-z]{2,}$/.test(supplier_email)) {\n  throw new Error('Invalid supplier address on RFQ ' + rfq.rfq_id);\n}\nconst encodedSubject = Buffer.from(subject).toString('base64');\nconst boundary = 'fi-rfq-' + rfq.rfq_id;\nconst raw = [\n  'To: ' + supplier_email,\n  'Subject: =?UTF-8?B?' + encodedSubject + '?=',\n  'MIME-Version: 1.0',\n  'Content-Type: multipart/mixed; boundary=\"' + boundary + '\"',\n  '',\n  '--' + boundary,\n  'Content-Type: text/plain; charset=UTF-8',\n  'Content-Transfer-Encoding: base64',\n  '',\n  Buffer.from(message).toString('base64'),\n  '--' + boundary,\n  'Content-Type: application/pdf; name=\"FI-RFQ-' + rfq.rfq_id + '.pdf\"',\n  'Content-Disposition: attachment; filename=\"FI-RFQ-' + rfq.rfq_id + '.pdf\"',\n  'Content-Transfer-Encoding: base64',\n  '',\n  $json.pdf.replace(/.{76}/g, '$&\\r\\n'),\n  '--' + boundary + '--',\n].join('\\r\\n');\nreturn { json: { message: { raw: Buffer.from(raw).toString('base64url') } } };"
       }
     },
     {
@@ -52,7 +52,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        750,
+        1000,
         0
       ],
       "parameters": {
@@ -71,7 +71,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        1000,
+        1250,
         0
       ],
       "parameters": {
@@ -173,6 +173,31 @@
         "operation": "executeQuery",
         "query": "SELECT deal_id, approved_supplier_ids FROM aviation.approved_rfqs_awaiting_draft(10)"
       }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://fourislands.net/api/aviation/supplier-rfqs/' + $json.rfq_id + '/export' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({deal_id: Number($json.deal_id), with_pdf: true}) }}",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "name": "Export RFQ to Invoice Ninja",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        0
+      ]
     }
   ],
   "connections": {
@@ -191,7 +216,7 @@
       "main": [
         [
           {
-            "node": "Build Supplier Draft",
+            "node": "Export RFQ to Invoice Ninja",
             "type": "main",
             "index": 0
           }
@@ -269,6 +294,17 @@
         [
           {
             "node": "Claim Supplier RFQs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Export RFQ to Invoice Ninja": {
+      "main": [
+        [
+          {
+            "node": "Build Supplier Draft",
             "type": "main",
             "index": 0
           }

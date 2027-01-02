@@ -3,13 +3,15 @@ const workflow = require('./workflow.json');
 
 const buildNode = workflow.nodes.find(node => node.name === 'Build Supplier Draft');
 const createNode = workflow.nodes.find(node => node.name === 'Create Supplier Gmail Draft');
-const build = new Function('$json', buildNode.parameters.jsCode);
 const input = {
   rfq_id: 42,
   supplier_email: 'supplier@example.test',
   subject: 'RFQ 42',
   message: 'Please quote TEST-123.',
 };
+const pdf = Buffer.from('%PDF-1.4 '.repeat(20)).toString('base64');
+const build = (claim, exported = {pdf}) => new Function('$', '$json', buildNode.parameters.jsCode)(
+  name => { assert.equal(name, 'Claim Supplier RFQs'); return {item: {json: claim}}; }, exported);
 
 assert.equal(workflow.active, false);
 assert.equal(createNode.parameters.method, 'POST');
@@ -17,10 +19,24 @@ assert.equal(createNode.parameters.url, 'https://gmail.googleapis.com/gmail/v1/u
 assert.ok(workflow.nodes.every(node => node.parameters.operation !== 'send'));
 
 const mime = Buffer.from(build(input).json.message.raw, 'base64url').toString();
-const [headers, body] = mime.split('\r\n\r\n');
+const [headers] = mime.split('\r\n\r\n');
+const parts = mime.split('--fi-rfq-42');
 assert.match(headers, /^To: supplier@example\.test\r\n/);
 assert.match(headers, /^Subject: =\?UTF-8\?B\?UkZRIDQy\?=$/m);
-assert.equal(Buffer.from(body, 'base64').toString(), input.message);
+assert.match(headers, /multipart\/mixed; boundary="fi-rfq-42"/);
+assert.equal(parts.length, 4);
+assert.equal(Buffer.from(parts[1].split('\r\n\r\n')[1], 'base64').toString(), input.message);
+assert.match(parts[2], /filename="FI-RFQ-42\.pdf"/);
+assert.equal(parts[2].split('\r\n\r\n')[1].replace(/\r\n/g, ''), pdf);
+assert.ok(parts[2].split('\r\n').every(line => line.length <= 78));
+assert.throws(() => build(input, {}), /Invoice Ninja PDF missing for RFQ 42/);
+const exportNode = workflow.nodes.find(node => node.name === 'Export RFQ to Invoice Ninja');
+assert.deepEqual(workflow.connections['Claim Supplier RFQs'].main, [[{node: exportNode.name, type: 'main', index: 0}]]);
+assert.deepEqual(workflow.connections[exportNode.name].main, [[{node: buildNode.name, type: 'main', index: 0}]]);
+assert.equal(new Function('$json', 'return ' + exportNode.parameters.url.slice(3, -2))({rfq_id: 42}),
+  'https://fourislands.net/api/aviation/supplier-rfqs/42/export');
+assert.deepEqual(JSON.parse(new Function('$json', 'return ' + exportNode.parameters.jsonBody.slice(3, -2))({deal_id: '7'})),
+  {deal_id: 7, with_pdf: true});
 assert.throws(() => build({...input, supplier_email: 'supplier@example.test\r\nBcc: x@x.test'}), /Invalid supplier address/);
 console.log('Supplier Gmail draft MIME and endpoint verified.');
 

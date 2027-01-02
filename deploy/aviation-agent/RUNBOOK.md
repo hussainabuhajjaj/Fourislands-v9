@@ -224,7 +224,7 @@ no candidates. `aviation.prepare_supplier_rfqs` claims one unsent RFQ per
 selected supplier on deals in sourcing. The unpublished workflow in
 `sourcing/workflow.json` takes a `deal_id`, creates Gmail drafts, and records
 the resulting Gmail draft IDs. Verify MIME locally with
-`node sourcing/test_workflow.js`.
+`node sourcing/test_workflow.js` and `node feed/test_workflow.js`.
 
 For a StockMarket.aero request, verify the buyer contact against the listing
 before creating or associating a deal. Expand supplier listings and compare

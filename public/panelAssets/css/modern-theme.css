@@ -151,7 +151,10 @@ strong, b { font-weight: 600; }
 .fi-rail-btn:hover { background: var(--rail-raised); color: var(--rail-text); }
 .fi-rail-btn svg { width: 18px; height: 18px; }
 
-.kt-aside-menu-wrapper { padding: 8px 0 24px; overflow-y: auto; }
+/* Metronic sets the wrapper to flex:1 0 auto (no shrink), so the menu overflowed the fixed rail instead of scrolling */
+.kt-aside { display: flex !important; flex-direction: column; }
+.kt-aside__brand { flex: 0 0 auto; }
+.kt-aside-menu-wrapper { padding: 8px 0 24px; overflow-y: auto; flex: 1 1 auto !important; min-height: 0; overscroll-behavior: contain; }
 .kt-aside-menu { background: transparent !important; margin: 0 !important; }
 .kt-aside-menu .kt-menu__nav { padding: 0 12px !important; margin: 0; list-style: none; }
 

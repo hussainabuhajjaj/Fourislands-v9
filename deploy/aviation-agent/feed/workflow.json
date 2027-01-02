@@ -1,0 +1,203 @@
+{
+  "name": "Aviation StockMarket Feed",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Every 30 Minutes",
+      "id": "every-30-minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Read Parts Wanted Feed",
+      "id": "read-parts-wanted-feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "url": "https://www.stockmarket.aero/StockMarket/2/rssGenerator.do",
+        "options": {}
+      }
+    },
+    {
+      "name": "Pick Requests",
+      "id": "pick-requests",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// n8n Code node. This file is embedded by build_workflow.py.\n// A company with more posts than this in one feed is advertising, not buying (AERVIQ: 25 of 31 on 2026-12-25).\nconst BULK = 10;\nconst posts = $input.all().map(({json}) => ({\n  company: (json.title ?? '').match(/^(.+?) posted Parts Wanted$/)?.[1].trim() ?? null,\n  text: (json.content ?? '').replace(/<br\\s*\\/?>/gi, '\\n'),\n}));\nconst count = company => posts.filter(post => post.company === company).length;\nconst items = posts.filter(post => post.company && count(post.company) <= BULK).flatMap(({company, text}) => {\n  const part_number = text.match(/^\\s*Looking for Part Number:\\s*(\\S+)\\s+Description:/i)?.[1];\n  const quantity = text.match(/\\bQuantity(?: needed)?:[ \\t]*(\\d+)[ \\t]*$/im)?.[1];\n  const condition = text.match(/^Condition\\/Capability Code:[ \\t]*(.+)$/im)?.[1].trim();\n  return part_number && quantity && condition ? [{part_number, quantity: Number(quantity), condition, buyer_company: company}] : [];\n});\nreturn items.length ? [{json: {event_key: 'stockmarket-feed', items}}] : [];\n"
+      }
+    },
+    {
+      "name": "Record Deals",
+      "id": "record-deals",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT aviation.record_stockmarket_digest($1, $2::jsonb) AS deal_ids",
+        "options": {
+          "queryReplacement": "={{ [$json.event_key, JSON.stringify($json.items)] }}"
+        }
+      }
+    },
+    {
+      "name": "Read Agent Control",
+      "id": "read-agent-control",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        160
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT mode, reviewer_email FROM aviation.agent_control()"
+      }
+    },
+    {
+      "name": "Agents Allowed",
+      "id": "agents-allowed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        250,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ [\"draft\", \"send\"].includes($json.mode) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Restore Trigger Input",
+      "id": "restore-trigger-input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        160
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $(\"Every 30 Minutes\").all();"
+      }
+    }
+  ],
+  "connections": {
+    "Every 30 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Read Agent Control",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Parts Wanted Feed": {
+      "main": [
+        [
+          {
+            "node": "Pick Requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Requests": {
+      "main": [
+        [
+          {
+            "node": "Record Deals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Agent Control": {
+      "main": [
+        [
+          {
+            "node": "Agents Allowed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agents Allowed": {
+      "main": [
+        [
+          {
+            "node": "Restore Trigger Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Trigger Input": {
+      "main": [
+        [
+          {
+            "node": "Read Parts Wanted Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}
